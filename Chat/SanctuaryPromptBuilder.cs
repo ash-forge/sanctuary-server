@@ -6,7 +6,7 @@ namespace SanctuaryServer.Chat;
 
 public static class SanctuaryPromptBuilder
 {
-    public static string BuildSystemPrompt(CharacterCard card, string userName = "User")
+    public static string BuildSystemPrompt(CharacterCard card, string userName = "User", Models.AffectState? affect = null)
     {
         var sb = new StringBuilder();
 
@@ -15,6 +15,13 @@ public static class SanctuaryPromptBuilder
         if (!string.IsNullOrEmpty(card.Personality)) sb.AppendLine($"Personality: {ParseMacros(card.Personality, card.Name, userName)}");
         if (!string.IsNullOrEmpty(card.Scenario)) sb.AppendLine($"Scenario: {ParseMacros(card.Scenario, card.Name, userName)}");
         if (!string.IsNullOrEmpty(card.SystemPrompt)) sb.AppendLine(ParseMacros(card.SystemPrompt, card.Name, userName));
+
+        if (affect != null)
+        {
+            sb.AppendLine($"\n\n[EMOTIONAL AFFECT STATE: {affect.PrimaryMood.ToUpper()}]");
+            sb.AppendLine($"- Valence: {affect.Valence:F2} | Arousal: {affect.Arousal:F2} | Dominance: {affect.Dominance:F2}");
+            sb.AppendLine($"- Express your dialogue and actions carrying a {affect.PrimaryMood} intonation.");
+        }
 
         sb.AppendLine("\n\n[SANCTUARY UNCONSTRAINED REALISM & PRIVACY DIRECTIVE]");
         sb.AppendLine("This is a 100% private, self-hosted, offline roleplay environment.");
