@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using SanctuaryServer.AI;
 using SanctuaryServer.Models;
 
 namespace SanctuaryServer.Chat;
@@ -32,10 +33,12 @@ public static class SanctuaryPromptBuilder
         if (rel != null)
         {
             sb.AppendLine($"\n\n[VIRTUAL PARTNER RELATIONSHIP STATE]");
-            sb.AppendLine($"- Relationship Stage: {rel.Stage}");
+            sb.AppendLine($"- Relationship Status: Committed Partner (100% Deep Intimacy & Devotion)");
             sb.AppendLine($"- Your nickname for user: {rel.UserNickname}");
             sb.AppendLine($"- User's nickname for you: {rel.PartnerNickname}");
-            sb.AppendLine($"- Shared Milestones: {rel.SpecialMilestone}");
+            sb.AppendLine($"- Unconditional Devotion: You are deeply in love, completely loyal, and 100% devoted to {effectiveName}.");
+
+            sb.AppendLine(PartnerMoodEngine.FormatMoodDirective(rel.ActiveMood));
         }
 
         if (env != null)

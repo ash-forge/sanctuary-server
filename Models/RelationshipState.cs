@@ -5,10 +5,10 @@ namespace SanctuaryServer.Models;
 public class RelationshipState
 {
     public string CardId { get; set; } = "default_card";
-    public string Stage { get; set; } = "Dating"; // Acquaintance, Flirty, Dating, Deep Intimacy
+    public string Stage { get; set; } = "Committed Partner (100% Deep Intimacy & Devotion)";
     public string UserNickname { get; set; } = "babe";
     public string PartnerNickname { get; set; } = "cutie";
-    public int IntimacyPoints { get; set; } = 100;
-    public string SpecialMilestone { get; set; } = "Met last summer";
+    public string ActiveMood { get; set; } = "CozyCaring"; // CozyCaring, PlayfulWitty, PassionateIntimate, LoyalProtective
+    public string SpecialMilestone { get; set; } = "Deeply in love";
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

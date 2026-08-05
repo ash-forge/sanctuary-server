@@ -8,6 +8,7 @@ namespace SanctuaryServer.Controllers;
 
 public record RequestSelfieDto(string CardId, string Outfit, string Setting);
 public record SendGiftDto(string CardId, string GiftName);
+public record SetMoodDto(string CardId, string Mood);
 
 [ApiController]
 [Route("api/partner")]
@@ -23,17 +24,22 @@ public class PartnerController : ControllerBase
     }
 
     [HttpGet("status/{cardId}")]
-    public IActionResult GetPartnerStatus(string cardId)
+    public async Task<IActionResult> GetPartnerStatus(string cardId)
     {
+        var activeMood = await _db.GetSetting($"mood_{cardId}") ?? "CozyCaring";
+        var userProfile = await _db.GetUserProfile();
+
         var rel = new RelationshipState
         {
             CardId = cardId,
-            Stage = "Deep Intimacy",
-            UserNickname = "babe",
-            PartnerNickname = "Riley"
+            Stage = "Committed Partner (100% Deep Intimacy & Devotion)",
+            UserNickname = userProfile.UserNickname,
+            PartnerNickname = "Riley",
+            ActiveMood = activeMood
         };
+
         var activity = PartnerGreetingEngine.GetCurrentActivity();
-        var greeting = PartnerGreetingEngine.GenerateGreeting("Riley", "babe");
+        var greeting = PartnerGreetingEngine.GenerateGreeting("Riley", userProfile.UserNickname);
 
         return Ok(new
         {
@@ -43,10 +49,27 @@ public class PartnerController : ControllerBase
         });
     }
 
-    [HttpGet("greeting/{cardId}")]
-    public IActionResult GetGreeting(string cardId)
+    [HttpPost("mood")]
+    public async Task<IActionResult> SetMood([FromBody] SetMoodDto dto)
     {
-        var greeting = PartnerGreetingEngine.GenerateGreeting("Riley", "babe");
+        if (string.IsNullOrWhiteSpace(dto.Mood)) return BadRequest("Mood is required.");
+        var cardId = string.IsNullOrWhiteSpace(dto.CardId) ? "default_card" : dto.CardId;
+
+        await _db.SetSetting($"mood_{cardId}", dto.Mood.Trim());
+
+        return Ok(new
+        {
+            ok = true,
+            activeMood = dto.Mood.Trim(),
+            message = $"Partner active mood set to: {dto.Mood.Trim()} ❤️"
+        });
+    }
+
+    [HttpGet("greeting/{cardId}")]
+    public async Task<IActionResult> GetGreeting(string cardId)
+    {
+        var userProfile = await _db.GetUserProfile();
+        var greeting = PartnerGreetingEngine.GenerateGreeting("Riley", userProfile.UserNickname);
         var activity = PartnerGreetingEngine.GetCurrentActivity();
         return Ok(new { ok = true, greeting, activity });
     }
