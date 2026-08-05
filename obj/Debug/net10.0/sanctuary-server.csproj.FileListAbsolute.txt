@@ -54,5 +54,5 @@ C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\sanctuary-server.pdb
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\sanctuary-server.genruntimeconfig.cache
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\ref\sanctuary-server.dll
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\suv52bxd7x-{0}-456wh79f6z-456wh79f6z.gz
-C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\chpvgdcmwn-{0}-ockwyjal05-ockwyjal05.gz
-C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\9hbh3frymv-{0}-p41vpvsse6-p41vpvsse6.gz
+C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\chpvgdcmwn-{0}-znzu028n40-znzu028n40.gz
+C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\9hbh3frymv-{0}-24s4lae11n-24s4lae11n.gz

@@ -33,6 +33,9 @@
                 <button class="nav-item" data-tab="partner">
                     <span class="nav-icon">💕</span> Virtual Partner
                 </button>
+                <button class="nav-item" data-tab="games">
+                    <span class="nav-icon">🔮</span> Fun & Games
+                </button>
                 <button class="nav-item" data-tab="avatar3d">
                     <span class="nav-icon">💃</span> 3D Avatar
                 </button>
@@ -168,6 +171,24 @@
                             <input type="text" id="customOutfitInput" placeholder="Enter custom outfit..." style="flex:1; background:#0b0d13; color:#fff; border:1px solid var(--border-color); border-radius:8px; padding:8px 12px;">
                             <button class="btn btn-primary" onclick="saveCustomOutfit()">Apply Outfit 👗</button>
                         </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Fun & Games View -->
+            <section id="tab-games" class="tab-page">
+                <div class="settings-card" style="max-width:800px;">
+                    <h3>🔮 Daily Fortune & Playful Games</h3>
+                    <p class="desc">Interactive fortunes, mood advice, and 2-player choice games with your virtual partner.</p>
+
+                    <div style="display:flex; gap:12px; margin-bottom:20px;">
+                        <button class="btn btn-primary" onclick="fetchDailyFortune()">Get Today's Partner Fortune 🔮</button>
+                        <button class="btn btn-secondary" onclick="fetchWouldYouRather()">Play "Would You Rather" 🎮</button>
+                    </div>
+
+                    <div id="gameResultBox" style="background:var(--surface-color); padding:16px; border-radius:12px; border:1px solid var(--border-color); color:#fff; display:none;">
+                        <h4 id="gameTitle" style="color:var(--secondary-color); margin-bottom:8px;"></h4>
+                        <p id="gameContent" style="font-size:15px; line-height:1.5;"></p>
                     </div>
                 </div>
             </section>

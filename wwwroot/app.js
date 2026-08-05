@@ -208,6 +208,34 @@ async function saveCustomOutfit() {
     }
 }
 
+async function fetchDailyFortune() {
+    try {
+        const resp = await fetch('/api/partner/fortune');
+        const data = await resp.json();
+        if (data.ok) {
+            document.getElementById('gameResultBox').style.display = 'block';
+            document.getElementById('gameTitle').innerText = '🔮 Daily Partner Fortune';
+            document.getElementById('gameContent').innerHTML = `<strong>Fortune:</strong> ${data.fortune}<br><br><strong>Lucky Number:</strong> ${data.luckyNumber}<br><strong>Partner Mood:</strong> ${data.todayMood}`;
+        }
+    } catch (e) {
+        alert('Fortune error: ' + e.message);
+    }
+}
+
+async function fetchWouldYouRather() {
+    try {
+        const resp = await fetch('/api/partner/minigames/would-you-rather');
+        const data = await resp.json();
+        if (data.ok && data.question) {
+            document.getElementById('gameResultBox').style.display = 'block';
+            document.getElementById('gameTitle').innerText = '🎮 Would You Rather?';
+            document.getElementById('gameContent').innerHTML = `<strong>Option A:</strong> ${data.question.optionA}<br><strong>Option B:</strong> ${data.question.optionB}`;
+        }
+    } catch (e) {
+        alert('Game error: ' + e.message);
+    }
+}
+
 function escapeHtml(str) {
     return str.replace(/[&<>"']/g, function(m) {
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];
