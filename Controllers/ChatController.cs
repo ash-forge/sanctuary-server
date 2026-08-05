@@ -83,9 +83,12 @@ public class ChatController : ControllerBase
             reply = "I'm right here with you. (Offline standby)";
         }
 
+        // Clean selfie tags from assistant reply text
+        var cleanReply = SmartSelfieEngine.StripSelfieTags(reply);
+
         // 5. Save assistant reply
         var asstUuid = !string.IsNullOrEmpty(req.MessageUuid) ? $"asst_{req.MessageUuid}" : null;
-        await _db.AddMessage(convId, "assistant", reply, asstUuid);
+        await _db.AddMessage(convId, "assistant", cleanReply, asstUuid);
 
         // 6. Check for auto selfie trigger
         string? triggerSelfieUrl = null;
@@ -97,13 +100,26 @@ public class ChatController : ControllerBase
                 var selfiePrompt = SmartSelfieEngine.ExtractSelfiePrompt(reply, card.Name, card.Description);
                 var (selfieUrl, _) = await _sd.GenerateImageAsync(selfiePrompt);
                 triggerSelfieUrl = selfieUrl;
+
+                if (!string.IsNullOrEmpty(selfieUrl))
+                {
+                    await _db.SaveGalleryItem(new GalleryItem
+                    {
+                        Id = Guid.NewGuid().ToString(),
+                        CardId = cardId,
+                        ImageUrl = selfieUrl,
+                        Prompt = selfiePrompt,
+                        Caption = $"Surprise Selfie from {card.Name} ❤️",
+                        IsFavorite = false
+                    });
+                }
             }
         }
 
         return Ok(new
         {
             ok = true,
-            reply,
+            reply = cleanReply,
             selfieUrl = triggerSelfieUrl
         });
     }
