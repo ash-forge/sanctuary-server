@@ -56,3 +56,4 @@ C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\ref\sanctuary-server.dl
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\suv52bxd7x-{0}-456wh79f6z-456wh79f6z.gz
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\chpvgdcmwn-{0}-znzu028n40-znzu028n40.gz
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\9hbh3frymv-{0}-24s4lae11n-24s4lae11n.gz
+C:\Users\admin\source\sanctuary-server\bin\Debug\net10.0\appsettings.json

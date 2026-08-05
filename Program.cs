@@ -7,6 +7,9 @@ using SanctuaryServer.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var port = builder.Configuration.GetValue<int>("Sanctuary:ServerPort", 5200);
+builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+
 builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<LocalInferenceEngine>();
 builder.Services.AddSingleton<SdImageGenerator>();
