@@ -10,6 +10,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<LocalInferenceEngine>();
 builder.Services.AddSingleton<SdImageGenerator>();
+builder.Services.AddSingleton<SdSidecarManager>();
 builder.Services.AddControllers();
 
 var app = builder.Build();
@@ -22,9 +23,13 @@ app.MapControllers();
 var ai = app.Services.GetRequiredService<LocalInferenceEngine>();
 await ai.StartAsync();
 
+var sdSidecar = app.Services.GetRequiredService<SdSidecarManager>();
+await sdSidecar.StartAsync();
+
 app.Lifetime.ApplicationStopping.Register(() =>
 {
     ai.Stop();
+    sdSidecar.Stop();
 });
 
 Console.WriteLine("=================================================");
