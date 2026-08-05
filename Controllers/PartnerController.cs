@@ -32,7 +32,23 @@ public class PartnerController : ControllerBase
             UserNickname = "babe",
             PartnerNickname = "Riley"
         };
-        return Ok(rel);
+        var activity = PartnerGreetingEngine.GetCurrentActivity();
+        var greeting = PartnerGreetingEngine.GenerateGreeting("Riley", "babe");
+
+        return Ok(new
+        {
+            relationship = rel,
+            currentActivity = activity,
+            greeting = greeting
+        });
+    }
+
+    [HttpGet("greeting/{cardId}")]
+    public IActionResult GetGreeting(string cardId)
+    {
+        var greeting = PartnerGreetingEngine.GenerateGreeting("Riley", "babe");
+        var activity = PartnerGreetingEngine.GetCurrentActivity();
+        return Ok(new { ok = true, greeting, activity });
     }
 
     [HttpPost("request-selfie")]
