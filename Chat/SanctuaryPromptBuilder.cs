@@ -6,7 +6,7 @@ namespace SanctuaryServer.Chat;
 
 public static class SanctuaryPromptBuilder
 {
-    public static string BuildSystemPrompt(CharacterCard card, string userName = "User", Models.AffectState? affect = null)
+    public static string BuildSystemPrompt(CharacterCard card, string userName = "User", Models.AffectState? affect = null, Models.EnvironmentState? env = null)
     {
         var sb = new StringBuilder();
 
@@ -15,6 +15,15 @@ public static class SanctuaryPromptBuilder
         if (!string.IsNullOrEmpty(card.Personality)) sb.AppendLine($"Personality: {ParseMacros(card.Personality, card.Name, userName)}");
         if (!string.IsNullOrEmpty(card.Scenario)) sb.AppendLine($"Scenario: {ParseMacros(card.Scenario, card.Name, userName)}");
         if (!string.IsNullOrEmpty(card.SystemPrompt)) sb.AppendLine(ParseMacros(card.SystemPrompt, card.Name, userName));
+
+        if (env != null)
+        {
+            sb.AppendLine($"\n\n[CURRENT SCENE & ENVIRONMENT STATE]");
+            sb.AppendLine($"- Location: {env.Location}");
+            sb.AppendLine($"- Outfit: {env.CurrentOutfit}");
+            sb.AppendLine($"- Time of Day: {env.TimeOfDay}");
+            sb.AppendLine($"- Current Activity: {env.Activity}");
+        }
 
         if (affect != null)
         {
