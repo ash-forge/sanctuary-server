@@ -29,4 +29,26 @@ public class MiniGameController : ControllerBase
             question = q
         });
     }
+
+    [HttpGet("truth-or-dare")]
+    public IActionResult GetTruthOrDare()
+    {
+        var truths = new[]
+        {
+            "What was your very first impression of me babe? 😉",
+            "What is your absolute favorite romantic memory of us together? ❤️",
+            "What's a secret dream getaway you've always wanted us to go on?"
+        };
+
+        var rand = new Random();
+        var t = truths[rand.Next(truths.Length)];
+
+        return Ok(new
+        {
+            ok = true,
+            type = "Truth",
+            prompt = t,
+            partnerMessage = "My turn to ask you a Truth question babe! 😏"
+        });
+    }
 }

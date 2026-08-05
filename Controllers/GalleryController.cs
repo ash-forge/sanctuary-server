@@ -31,4 +31,13 @@ public class GalleryController : ControllerBase
         await _db.SaveGalleryItem(item);
         return Ok(new { ok = true, item });
     }
+
+    [HttpPost("favorite")]
+    public async Task<IActionResult> ToggleFavorite([FromBody] GalleryItem item)
+    {
+        if (item == null) return BadRequest("Invalid item.");
+        item.IsFavorite = !item.IsFavorite;
+        await _db.SaveGalleryItem(item);
+        return Ok(new { ok = true, isFavorite = item.IsFavorite });
+    }
 }

@@ -548,4 +548,27 @@ public class Database
         cmd.Parameters.AddWithValue("$desc", c.Description ?? "");
         cmd.ExecuteNonQuery();
     });
+
+    public Task AddMemory(string cardId, string fact, string category = "general") => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "INSERT INTO memories (card_id, fact, category) VALUES ($cardId, $fact, $cat);";
+        cmd.Parameters.AddWithValue("$cardId", cardId);
+        cmd.Parameters.AddWithValue("$fact", fact);
+        cmd.Parameters.AddWithValue("$cat", category);
+        cmd.ExecuteNonQuery();
+    });
+
+    public Task<List<string>> GetMemories(string cardId) => Task.Run(() =>
+    {
+        var list = new List<string>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT fact FROM memories WHERE card_id = $cardId ORDER BY id DESC LIMIT 20;";
+        cmd.Parameters.AddWithValue("$cardId", cardId);
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add(r.GetString(0));
+        return list;
+    });
 }

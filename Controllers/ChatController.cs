@@ -47,6 +47,10 @@ public class ChatController : ControllerBase
         // 1. Save user message
         await _db.AddMessage(convId, "user", req.Message, req.MessageUuid);
 
+        // Extract and save long-term memory facts automatically
+        var memoryEngine = new PartnerMemoryEngine(_db);
+        await memoryEngine.ExtractAndSaveMemories(cardId, req.Message);
+
         // 2. Fetch card or fallback
         var cards = await _db.GetCards();
         var card = cards.Find(c => c.Id == cardId) ?? new CharacterCard
