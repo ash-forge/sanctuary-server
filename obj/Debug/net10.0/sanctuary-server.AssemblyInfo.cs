@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("sanctuary-server")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+fa5fd7adfeb0dc0e973ddbdc744fb89a304e6d02")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+bdbe353f4fe2d484fb902801281cb4b5ae577912")]
 [assembly: System.Reflection.AssemblyProductAttribute("sanctuary-server")]
 [assembly: System.Reflection.AssemblyTitleAttribute("sanctuary-server")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

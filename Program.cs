@@ -7,8 +7,9 @@ using SanctuaryServer.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var host = builder.Configuration.GetValue<string>("Sanctuary:ServerHost", "0.0.0.0");
 var port = builder.Configuration.GetValue<int>("Sanctuary:ServerPort", 5200);
-builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+builder.WebHost.UseUrls($"http://{host}:{port}");
 
 builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<LocalInferenceEngine>();
