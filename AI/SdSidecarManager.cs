@@ -32,7 +32,8 @@ public class SdSidecarManager
         var embdDir = Path.Combine(sdDir, @"models\embeddings");
         var loraDir = Path.Combine(sdDir, @"models\lora-models");
 
-        var args = $"--model \"{modelPath}\" --taesd \"{taesdPath}\" --embd-dir \"{embdDir}\" --lora-model-dir \"{loraDir}\" --listen-ip 127.0.0.1 --listen-port {SdPort} -t 8 --steps 8 --sampling-method lcm --cfg-scale 2.0";
+        var threads = HardwareProfiler.RecommendedCpuThreads;
+        var args = $"--model \"{modelPath}\" --taesd \"{taesdPath}\" --embd-dir \"{embdDir}\" --lora-model-dir \"{loraDir}\" --listen-ip 127.0.0.1 --listen-port {SdPort} -t {threads} --steps 8 --sampling-method lcm --cfg-scale 2.0";
 
         var psi = new ProcessStartInfo
         {
