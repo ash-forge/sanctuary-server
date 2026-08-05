@@ -124,6 +124,73 @@ async function renderStudioPhoto() {
     }
 }
 
+async function saveProfileData() {
+    const payload = {
+        userName: document.getElementById('profName').value,
+        userNickname: document.getElementById('profNickname').value,
+        gender: document.getElementById('profGender').value,
+        loveLanguage: document.getElementById('profLoveLang').value,
+        hobbies: document.getElementById('profHobbies').value,
+        favoriteFoods: document.getElementById('profFoods').value,
+        comfortStyle: document.getElementById('profComfort').value,
+        customNotes: document.getElementById('profNotes').value
+    };
+
+    try {
+        const resp = await fetch('/api/profile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (data.ok) alert('👤 Profile Vault saved successfully!');
+    } catch (e) {
+        alert('Failed to save profile: ' + e.message);
+    }
+}
+
+async function loadPartnerStatus() {
+    try {
+        const resp = await fetch('/api/partner/status/default_card');
+        const data = await resp.json();
+        if (data.greeting) document.getElementById('partnerGreetingText').innerText = data.greeting;
+        if (data.currentActivity) document.getElementById('partnerActivityText').innerText = 'Status: ' + data.currentActivity;
+    } catch (e) {}
+}
+
+async function requestQuickSelfie() {
+    alert('⏳ Requesting instant partner selfie via Stable Diffusion...');
+    try {
+        const resp = await fetch('/api/partner/request-selfie', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cardId: 'default_card', outfit: 'casual comfortable clothes', setting: 'cozy bedroom' })
+        });
+        const data = await resp.json();
+        if (data.ok && data.url) {
+            alert('✨ Partner selfie rendered: ' + data.url);
+        } else {
+            alert('Selfie error: ' + (data.error || 'Failed to render'));
+        }
+    } catch (e) {
+        alert('Selfie error: ' + e.message);
+    }
+}
+
+async function sendVirtualGift(giftName) {
+    try {
+        const resp = await fetch('/api/partner/send-gift', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cardId: 'default_card', giftName })
+        });
+        const data = await resp.json();
+        if (data.ok) alert(data.reply);
+    } catch (e) {
+        alert('Gift error: ' + e.message);
+    }
+}
+
 function escapeHtml(str) {
     return str.replace(/[&<>"']/g, function(m) {
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];

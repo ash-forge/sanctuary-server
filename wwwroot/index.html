@@ -27,6 +27,12 @@
                 <button class="nav-item active" data-tab="chat">
                     <span class="nav-icon">💬</span> Private Chat
                 </button>
+                <button class="nav-item" data-tab="profile">
+                    <span class="nav-icon">👤</span> My Profile
+                </button>
+                <button class="nav-item" data-tab="partner">
+                    <span class="nav-icon">💕</span> Virtual Partner
+                </button>
                 <button class="nav-item" data-tab="avatar3d">
                     <span class="nav-icon">💃</span> 3D Avatar
                 </button>
@@ -83,6 +89,74 @@
                     <div class="chat-input-wrapper">
                         <textarea id="chatInput" placeholder="Write a private message..." rows="1"></textarea>
                         <button id="sendBtn" class="btn btn-primary">Send ➔</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- User Profile View -->
+            <section id="tab-profile" class="tab-page">
+                <div class="settings-card" style="max-width:800px;">
+                    <h3>👤 Persona & Knowledge Vault</h3>
+                    <p class="desc">Everything saved here is encrypted in your local database so your virtual partner knows your preferences, comfort style, and interests.</p>
+                    
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px;">
+                        <div class="setting-group">
+                            <label>Your Name</label>
+                            <input type="text" id="profName" value="Daniel">
+                        </div>
+                        <div class="setting-group">
+                            <label>Preferred Nickname</label>
+                            <input type="text" id="profNickname" value="babe">
+                        </div>
+                        <div class="setting-group">
+                            <label>Gender</label>
+                            <input type="text" id="profGender" value="Male">
+                        </div>
+                        <div class="setting-group">
+                            <label>Love Language</label>
+                            <input type="text" id="profLoveLang" value="Words of Affirmation & Quality Time">
+                        </div>
+                    </div>
+
+                    <div class="setting-group" style="margin-top:12px;">
+                        <label>Hobbies & Favorite Music/Tech</label>
+                        <input type="text" id="profHobbies" value="Gaming, Tech, AI projects, Music">
+                    </div>
+
+                    <div class="setting-group" style="margin-top:12px;">
+                        <label>Favorite Foods & Drinks</label>
+                        <input type="text" id="profFoods" value="Pizza, Coffee, Steak">
+                    </div>
+
+                    <div class="setting-group" style="margin-top:12px;">
+                        <label>Comfort Style (How you like to be comforted when stressed)</label>
+                        <input type="text" id="profComfort" value="Playful banter, gentle listening, warm reassurance">
+                    </div>
+
+                    <div class="setting-group" style="margin-top:12px;">
+                        <label>Personal Notes & Guidelines</label>
+                        <textarea id="profNotes" rows="2" style="width:100%; background:var(--surface-color); color:#fff; border:1px solid var(--border-color); border-radius:8px; padding:8px;">Night owl, values privacy & deep loyalty.</textarea>
+                    </div>
+
+                    <button class="btn btn-primary" style="margin-top:16px; width:100%;" onclick="saveProfileData()">Save Profile Vault 💾</button>
+                </div>
+            </section>
+
+            <!-- Virtual Partner View -->
+            <section id="tab-partner" class="tab-page">
+                <div class="settings-card" style="max-width:800px;">
+                    <h3>💕 Virtual Partner Dashboard</h3>
+                    <p class="desc">Live partner status, time-aware greetings, and quick relationship actions.</p>
+
+                    <div style="background:var(--surface-color); padding:16px; border-radius:12px; border:1px solid var(--border-color); margin-bottom:20px;">
+                        <h4 style="color:var(--secondary-color); margin-bottom:8px;" id="partnerGreetingText">Good evening babe! ❤️</h4>
+                        <p style="color:#aaa; font-size:14px;" id="partnerActivityText">Status: Relaxing on the couch</p>
+                    </div>
+
+                    <div style="display:flex; gap:12px; margin-bottom:20px;">
+                        <button class="btn btn-primary" onclick="requestQuickSelfie()">Request Instant Selfie 📷</button>
+                        <button class="btn btn-secondary" onclick="sendVirtualGift('Flowers 💐')">Send Flowers 💐</button>
+                        <button class="btn btn-secondary" onclick="sendVirtualGift('Chocolates 🍫')">Send Chocolates 🍫</button>
                     </div>
                 </div>
             </section>
