@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using SanctuaryServer.AI;
 
 namespace SanctuaryServer.Controllers;
 
@@ -106,5 +107,25 @@ public class AvatarController : ControllerBase
         if (System.IO.File.Exists(glbPath)) return PhysicalFile(glbPath, "model/gltf-binary");
 
         return NotFound(new { error = "No custom VRM model uploaded for this card. Using default procedural 3D avatar." });
+    }
+
+    [HttpPost("generate-companion")]
+    public async Task<IActionResult> GenerateCompanionModel([FromBody] VrmGenerationConfig config, [FromQuery] string cardId = "default_card")
+    {
+        if (config == null)
+        {
+            config = new VrmGenerationConfig("twintails", "#3b0764", "#ffe4d6", "#8b5cf6", "cozy_dress", "#8b5cf6");
+        }
+
+        var jsonUrl = await VrmGeneratorEngine.GenerateCompanion3DModel(cardId, config);
+
+        return Ok(new
+        {
+            ok = true,
+            cardId = cardId,
+            configUrl = jsonUrl,
+            partnerMessage = "I just created a brand new 3D style for us babe! Take a look at my 3D Avatar stage! ❤️",
+            updatedAt = DateTime.UtcNow
+        });
     }
 }
