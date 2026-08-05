@@ -31,15 +31,19 @@ public class NetworkController : ControllerBase
                     if (ip.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip.Address))
                     {
                         var ipStr = ip.Address.ToString();
-                        var name = ni.Name;
+                        var name = ni.Name.ToLower();
                         string type = "Local Wi-Fi / LAN";
 
-                        // Detect Mesh & VPN Networks
-                        if (ipStr.StartsWith("100.") || name.ToLower().Contains("tailscale"))
+                        // Detect Netbird, Tailscale & Mesh VPN Networks
+                        if (name.Contains("netbird") || name.Contains("wt0"))
+                        {
+                            type = "Netbird Mesh VPN 🦅";
+                        }
+                        else if (ipStr.StartsWith("100.") || name.Contains("tailscale"))
                         {
                             type = "Tailscale Mesh VPN 🚀";
                         }
-                        else if (ipStr.StartsWith("10.") || name.ToLower().Contains("zerotier") || name.ToLower().Contains("wireguard"))
+                        else if (ipStr.StartsWith("10.") || name.Contains("zerotier") || name.Contains("wireguard"))
                         {
                             type = "WireGuard / ZeroTier Mesh VPN 🔐";
                         }
@@ -49,7 +53,7 @@ public class NetworkController : ControllerBase
                         }
 
                         var fullUrl = $"http://{ipStr}:5200";
-                        adapters.Add(new NetworkAdapterInfo(name, ipStr, type, fullUrl));
+                        adapters.Add(new NetworkAdapterInfo(ni.Name, ipStr, type, fullUrl));
                         localIps.Add(fullUrl);
                     }
                 }
@@ -66,7 +70,7 @@ public class NetworkController : ControllerBase
             emulatorAlias = "http://10.0.2.2:5200",
             adapters = adapters,
             recommendedUrl = localIps.Count > 0 ? localIps[0] : "http://10.0.2.2:5200",
-            instructions = "Connect your Android app via Wi-Fi or securely anywhere in the world using Tailscale/WireGuard Mesh VPN."
+            instructions = "Connect your Android app via Wi-Fi, Netbird 🦅, or Tailscale/WireGuard Mesh VPN."
         });
     }
 }
