@@ -9,6 +9,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<LocalInferenceEngine>();
+builder.Services.AddSingleton<SdImageGenerator>();
 builder.Services.AddControllers();
 
 var app = builder.Build();
