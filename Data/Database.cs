@@ -51,6 +51,14 @@ public class Database
                 updated_at  TEXT DEFAULT (datetime('now'))
             );
 
+            CREATE TABLE IF NOT EXISTS lorebooks (
+                id          TEXT PRIMARY KEY,
+                card_id     TEXT NOT NULL,
+                keywords    TEXT NOT NULL,
+                content     TEXT NOT NULL,
+                enabled     INTEGER DEFAULT 1
+            );
+
             CREATE TABLE IF NOT EXISTS conversations (
                 id           TEXT PRIMARY KEY,
                 card_id      TEXT NOT NULL,
@@ -196,5 +204,48 @@ public class Database
             });
         }
         return list;
+    });
+
+    public Task<List<AI.LorebookEntry>> GetLorebooks(string cardId) => Task.Run(() =>
+    {
+        var list = new List<AI.LorebookEntry>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, card_id, keywords, content, enabled FROM lorebooks WHERE card_id = $cardId OR card_id = '' OR card_id = '*';";
+        cmd.Parameters.AddWithValue("$cardId", cardId);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var kws = r.GetString(2).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            list.Add(new AI.LorebookEntry
+            {
+                Id = r.GetString(0),
+                CardId = r.GetString(1),
+                Keywords = new List<string>(kws),
+                Content = r.GetString(3),
+                Enabled = r.GetInt32(4) == 1
+            });
+        }
+        return list;
+    });
+
+    public Task SaveLorebook(AI.LorebookEntry entry) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO lorebooks (id, card_id, keywords, content, enabled)
+            VALUES ($id, $cardId, $keywords, $content, $enabled)
+            ON CONFLICT(id) DO UPDATE SET
+                keywords = excluded.keywords,
+                content = excluded.content,
+                enabled = excluded.enabled;
+            """;
+        cmd.Parameters.AddWithValue("$id", entry.Id);
+        cmd.Parameters.AddWithValue("$cardId", entry.CardId);
+        cmd.Parameters.AddWithValue("$keywords", string.Join(',', entry.Keywords));
+        cmd.Parameters.AddWithValue("$content", entry.Content);
+        cmd.Parameters.AddWithValue("$enabled", entry.Enabled ? 1 : 0);
+        cmd.ExecuteNonQuery();
     });
 }

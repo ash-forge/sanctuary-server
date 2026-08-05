@@ -56,8 +56,16 @@ public class ChatController : ControllerBase
             SystemPrompt = "Speak in natural, casual everyday conversational language. Speak smoothly as a real person. NEVER use robotic or technical jargon."
         };
 
-        // 3. Build system prompt
+        // 3. Check for Lorebook triggers
+        var loreEntries = await _db.GetLorebooks(cardId);
+        var triggeredLore = LorebookEngine.FindTriggeredEntries(req.Message, loreEntries);
+
+        // 4. Build system prompt
         var systemPrompt = SanctuaryPromptBuilder.BuildSystemPrompt(card, "User");
+        if (triggeredLore.Count > 0)
+        {
+            systemPrompt += LorebookEngine.FormatLoreInjection(triggeredLore);
+        }
 
         // 4. Generate AI response
         var reply = await _ai.GenerateResponseAsync(systemPrompt, req.Message);
