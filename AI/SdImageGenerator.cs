@@ -23,7 +23,7 @@ public class SdImageGenerator
         catch { return false; }
     }
 
-    public async Task<string?> GenerateImageAsync(string prompt, string negativePrompt = "", int width = 512, int height = 512)
+    public async Task<(string? url, string? error)> GenerateImageAsync(string prompt, string negativePrompt = "", int width = 512, int height = 512)
     {
         var url = $"http://127.0.0.1:{SdPort}/sdapi/v1/txt2img";
         var payload = new
@@ -42,9 +42,13 @@ public class SdImageGenerator
         try
         {
             using var resp = await _http.PostAsync(url, content);
-            resp.EnsureSuccessStatusCode();
-            var resStr = await resp.Content.ReadAsStringAsync();
+            if (!resp.IsSuccessStatusCode)
+            {
+                var errBody = await resp.Content.ReadAsStringAsync();
+                return (null, $"sd-server returned HTTP {resp.StatusCode}: {errBody}");
+            }
 
+            var resStr = await resp.Content.ReadAsStringAsync();
             using var doc = JsonDocument.Parse(resStr);
             var images = doc.RootElement.GetProperty("images");
             if (images.GetArrayLength() > 0)
@@ -59,15 +63,15 @@ public class SdImageGenerator
                     var filePath = Path.Combine(uploadsDir, fileName);
 
                     await File.WriteAllBytesAsync(filePath, imgBytes);
-                    return $"/uploads/{fileName}";
+                    return ($"/uploads/{fileName}", null);
                 }
             }
+            return (null, "No image payload in response.");
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[sanctuary-sd] Failed to generate image: {ex.Message}");
+            return (null, ex.Message);
         }
-
-        return null;
     }
 }

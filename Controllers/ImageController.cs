@@ -38,16 +38,16 @@ public class ImageController : ControllerBase
             return StatusCode(503, new { error = "Local Stable Diffusion engine (sd-server) is not running on port 7860." });
         }
 
-        var imgUrl = await _sd.GenerateImageAsync(
+        var (imgUrl, err) = await _sd.GenerateImageAsync(
             req.Prompt,
             req.NegativePrompt ?? "",
             req.Width ?? 512,
-            req.Height ?? 768
+            req.Height ?? 512
         );
 
         if (imgUrl == null)
         {
-            return StatusCode(500, new { error = "Image generation failed." });
+            return StatusCode(500, new { error = err ?? "Image generation failed." });
         }
 
         return Ok(new { ok = true, url = imgUrl });

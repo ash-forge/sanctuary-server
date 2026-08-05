@@ -78,7 +78,8 @@ public class ChatController : ControllerBase
             if (sdAvailable)
             {
                 var selfiePrompt = SmartSelfieEngine.ExtractSelfiePrompt(reply, card.Name, card.Description);
-                triggerSelfieUrl = await _sd.GenerateImageAsync(selfiePrompt);
+                var (selfieUrl, _) = await _sd.GenerateImageAsync(selfiePrompt);
+                triggerSelfieUrl = selfieUrl;
             }
         }
 

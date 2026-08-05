@@ -1,4 +1,3 @@
-using System;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using SanctuaryServer.AI;
@@ -46,16 +45,16 @@ public class StudioController : ControllerBase
 
         var fullPrompt = $"1girl, {charName}, {outfit}, in {setting}, {pose}, {lighting}, masterpiece, best quality, highly detailed, realistic 8k photo";
 
-        var imgUrl = await _sd.GenerateImageAsync(
+        var (imgUrl, err) = await _sd.GenerateImageAsync(
             fullPrompt,
             "worst quality, low quality, distorted, bad anatomy, deformed",
             req.Width ?? 512,
-            req.Height ?? 768
+            req.Height ?? 512
         );
 
         if (imgUrl == null)
         {
-            return StatusCode(500, new { error = "Studio render failed." });
+            return StatusCode(500, new { error = err ?? "Studio render failed." });
         }
 
         return Ok(new { ok = true, url = imgUrl, prompt = fullPrompt });
