@@ -4,13 +4,21 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Hosting;
 
 namespace SanctuaryServer.AI;
 
 public class SdImageGenerator
 {
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(180) };
+    private readonly IWebHostEnvironment _env;
+
     public int SdPort { get; } = 7860;
+
+    public SdImageGenerator(IWebHostEnvironment env)
+    {
+        _env = env;
+    }
 
     public async Task<bool> IsSdAvailableAsync()
     {
@@ -58,11 +66,24 @@ public class SdImageGenerator
                 {
                     var imgBytes = Convert.FromBase64String(base64Str);
                     var fileName = $"sanctuary_gen_{Guid.NewGuid().ToString("N")[..8]}.png";
-                    var uploadsDir = Path.Combine(AppContext.BaseDirectory, "wwwroot", "uploads");
-                    Directory.CreateDirectory(uploadsDir);
-                    var filePath = Path.Combine(uploadsDir, fileName);
+                    
+                    // Save to WebHostEnvironment WebRootPath (source root) AND AppContext.BaseDirectory
+                    var rootDir = !string.IsNullOrEmpty(_env.WebRootPath) ? _env.WebRootPath : Path.Combine(_env.ContentRootPath, "wwwroot");
+                    var uploadsDir1 = Path.Combine(rootDir, "uploads");
+                    var uploadsDir2 = Path.Combine(AppContext.BaseDirectory, "wwwroot", "uploads");
 
-                    await File.WriteAllBytesAsync(filePath, imgBytes);
+                    Directory.CreateDirectory(uploadsDir1);
+                    Directory.CreateDirectory(uploadsDir2);
+
+                    var filePath1 = Path.Combine(uploadsDir1, fileName);
+                    var filePath2 = Path.Combine(uploadsDir2, fileName);
+
+                    await File.WriteAllBytesAsync(filePath1, imgBytes);
+                    if (filePath1 != filePath2)
+                    {
+                        await File.WriteAllBytesAsync(filePath2, imgBytes);
+                    }
+
                     return ($"/uploads/{fileName}", null);
                 }
             }
