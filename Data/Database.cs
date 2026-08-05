@@ -76,6 +76,15 @@ public class Database
                 updated_at      TEXT DEFAULT (datetime('now'))
             );
 
+            CREATE TABLE IF NOT EXISTS partner_diaries (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                card_id     TEXT NOT NULL,
+                entry_date  TEXT NOT NULL,
+                mood        TEXT NOT NULL,
+                content     TEXT NOT NULL,
+                created_at  TEXT DEFAULT (datetime('now'))
+            );
+
             CREATE TABLE IF NOT EXISTS conversations (
                 id           TEXT PRIMARY KEY,
                 card_id      TEXT NOT NULL,
@@ -329,6 +338,43 @@ public class Database
         cmd.Parameters.AddWithValue("$cs", p.ComfortStyle ?? "");
         cmd.Parameters.AddWithValue("$st", p.StressTriggers ?? "");
         cmd.Parameters.AddWithValue("$cn", p.CustomNotes ?? "");
+        cmd.ExecuteNonQuery();
+    });
+
+    public Task<List<Models.PartnerDiaryEntry>> GetDiaryEntries(string cardId) => Task.Run(() =>
+    {
+        var list = new List<Models.PartnerDiaryEntry>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, card_id, entry_date, mood, content, created_at FROM partner_diaries WHERE card_id = $cardId ORDER BY id DESC LIMIT 20;";
+        cmd.Parameters.AddWithValue("$cardId", cardId);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new Models.PartnerDiaryEntry
+            {
+                Id = r.GetInt32(0),
+                CardId = r.GetString(1),
+                EntryDate = r.GetString(2),
+                Mood = r.GetString(3),
+                Content = r.GetString(4)
+            });
+        }
+        return list;
+    });
+
+    public Task SaveDiaryEntry(Models.PartnerDiaryEntry d) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO partner_diaries (card_id, entry_date, mood, content)
+            VALUES ($cardId, $entryDate, $mood, $content);
+            """;
+        cmd.Parameters.AddWithValue("$cardId", d.CardId);
+        cmd.Parameters.AddWithValue("$entryDate", d.EntryDate ?? DateTime.Now.ToString("yyyy-MM-dd"));
+        cmd.Parameters.AddWithValue("$mood", d.Mood ?? "Thoughtful");
+        cmd.Parameters.AddWithValue("$content", d.Content);
         cmd.ExecuteNonQuery();
     });
 }
