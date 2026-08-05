@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using Microsoft.AspNetCore.Mvc;
 
 namespace SanctuaryServer.Controllers;
+
+public record NetworkAdapterInfo(string InterfaceName, string IpAddress, string Type, string FullUrl);
 
 [ApiController]
 [Route("api/network")]
@@ -13,30 +16,57 @@ public class NetworkController : ControllerBase
     [HttpGet("info")]
     public IActionResult GetNetworkInfo()
     {
+        var adapters = new List<NetworkAdapterInfo>();
         var localIps = new List<string>();
+
         try
         {
-            var host = Dns.GetHostEntry(Dns.GetHostName());
-            foreach (var ip in host.AddressList)
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (ip.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip))
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+
+                var props = ni.GetIPProperties();
+                foreach (var ip in props.UnicastAddresses)
                 {
-                    localIps.Add($"http://{ip}:5200");
+                    if (ip.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip.Address))
+                    {
+                        var ipStr = ip.Address.ToString();
+                        var name = ni.Name;
+                        string type = "Local Wi-Fi / LAN";
+
+                        // Detect Mesh & VPN Networks
+                        if (ipStr.StartsWith("100.") || name.ToLower().Contains("tailscale"))
+                        {
+                            type = "Tailscale Mesh VPN 🚀";
+                        }
+                        else if (ipStr.StartsWith("10.") || name.ToLower().Contains("zerotier") || name.ToLower().Contains("wireguard"))
+                        {
+                            type = "WireGuard / ZeroTier Mesh VPN 🔐";
+                        }
+                        else if (ipStr.StartsWith("172."))
+                        {
+                            type = "Private Mesh Network 🛡️";
+                        }
+
+                        var fullUrl = $"http://{ipStr}:5200";
+                        adapters.Add(new NetworkAdapterInfo(name, ipStr, type, fullUrl));
+                        localIps.Add(fullUrl);
+                    }
                 }
             }
         }
         catch { }
 
-        if (localIps.Count == 0) localIps.Add("http://192.168.1.X:5200");
+        if (localIps.Count == 0) localIps.Add("http://10.0.2.2:5200");
 
         return Ok(new
         {
             ok = true,
             serverPort = 5200,
             emulatorAlias = "http://10.0.2.2:5200",
-            localWifiUrls = localIps,
+            adapters = adapters,
             recommendedUrl = localIps.Count > 0 ? localIps[0] : "http://10.0.2.2:5200",
-            instructions = "Enter one of these URLs into your Sanctuary Android App settings or scan QR code to connect over Wi-Fi."
+            instructions = "Connect your Android app via Wi-Fi or securely anywhere in the world using Tailscale/WireGuard Mesh VPN."
         });
     }
 }
