@@ -7,9 +7,20 @@ using SanctuaryServer.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var host = builder.Configuration.GetValue<string>("Sanctuary:ServerHost", "0.0.0.0");
+var hostStr = builder.Configuration.GetValue<string>("Sanctuary:ServerHost") ?? "0.0.0.0";
 var port = builder.Configuration.GetValue<int>("Sanctuary:ServerPort", 5200);
-builder.WebHost.UseUrls($"http://{host}:{port}");
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    if (hostStr == "0.0.0.0" || string.IsNullOrWhiteSpace(hostStr))
+    {
+        options.Listen(System.Net.IPAddress.Any, port);
+    }
+    else
+    {
+        options.Listen(System.Net.IPAddress.Parse(hostStr), port);
+    }
+});
 
 builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<LocalInferenceEngine>();
@@ -46,8 +57,8 @@ app.Lifetime.ApplicationStopping.Register(() =>
 
 Console.WriteLine("=================================================");
 Console.WriteLine("  🏛️ PROJECT SANCTUARY SERVER - ONLINE");
-Console.WriteLine("  Web UI: http://localhost:5200");
+Console.WriteLine($"  Web UI: http://{hostStr}:{port}");
 Console.WriteLine("  100% Offline & Self-Hosted Privacy Engine");
 Console.WriteLine("=================================================");
 
-app.Run("http://0.0.0.0:5200");
+app.Run();
