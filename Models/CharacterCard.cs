@@ -1,0 +1,19 @@
+using System;
+
+namespace SanctuaryServer.Models;
+
+public class CharacterCard
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "";
+    public string Tagline { get; set; } = "";
+    public string Description { get; set; } = "";
+    public string Personality { get; set; } = "";
+    public string Scenario { get; set; } = "";
+    public string FirstMsg { get; set; } = "";
+    public string SystemPrompt { get; set; } = "";
+    public string MesExample { get; set; } = "";
+    public string PostHistoryInstructions { get; set; } = "";
+    public string AvatarPath { get; set; } = "";
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}

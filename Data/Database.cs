@@ -130,4 +130,71 @@ public class Database
         cmd.Parameters.AddWithValue("$u", (object?)uuid ?? DBNull.Value);
         cmd.ExecuteNonQuery();
     });
+
+    public Task<List<Models.CharacterCard>> GetCards() => Task.Run(() =>
+    {
+        var list = new List<Models.CharacterCard>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, name, tagline, description, personality, scenario, first_msg, avatar_path FROM character_cards ORDER BY updated_at DESC";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new Models.CharacterCard
+            {
+                Id = r.GetString(0),
+                Name = r.GetString(1),
+                Tagline = r.IsDBNull(2) ? "" : r.GetString(2),
+                Description = r.IsDBNull(3) ? "" : r.GetString(3),
+                Personality = r.IsDBNull(4) ? "" : r.GetString(4),
+                Scenario = r.IsDBNull(5) ? "" : r.GetString(5),
+                FirstMsg = r.IsDBNull(6) ? "" : r.GetString(6),
+                AvatarPath = r.IsDBNull(7) ? "" : r.GetString(7)
+            });
+        }
+        return list;
+    });
+
+    public Task SaveCard(Models.CharacterCard c) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO character_cards (id, name, tagline, description, personality, scenario, first_msg, avatar_path, updated_at)
+            VALUES ($id, $n, $t, $d, $p, $s, $f, $a, datetime('now'))
+            ON CONFLICT(id) DO UPDATE SET
+                name = $n, tagline = $t, description = $d, personality = $p, scenario = $s, first_msg = $f, avatar_path = $a, updated_at = datetime('now');
+            """;
+        cmd.Parameters.AddWithValue("$id", c.Id);
+        cmd.Parameters.AddWithValue("$n", c.Name);
+        cmd.Parameters.AddWithValue("$t", c.Tagline);
+        cmd.Parameters.AddWithValue("$d", c.Description);
+        cmd.Parameters.AddWithValue("$p", c.Personality);
+        cmd.Parameters.AddWithValue("$s", c.Scenario);
+        cmd.Parameters.AddWithValue("$f", c.FirstMsg);
+        cmd.Parameters.AddWithValue("$a", c.AvatarPath);
+        cmd.ExecuteNonQuery();
+    });
+
+    public Task<List<object>> GetMessages(string conversationId, int limit = 50) => Task.Run(() =>
+    {
+        var list = new List<object>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, role, content, created_at FROM messages WHERE conversation_id = $c ORDER BY id ASC LIMIT $l";
+        cmd.Parameters.AddWithValue("$c", conversationId);
+        cmd.Parameters.AddWithValue("$l", limit);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new
+            {
+                id = r.GetInt32(0),
+                role = r.GetString(1),
+                content = r.GetString(2),
+                created_at = r.GetString(3)
+            });
+        }
+        return list;
+    });
 }
