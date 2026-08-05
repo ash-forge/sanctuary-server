@@ -6,11 +6,11 @@ using SanctuaryServer.Data;
 namespace SanctuaryServer.Controllers;
 
 public record RenderStudioImageRequest(
-    string CompanionName,
-    string Outfit,
-    string Setting,
-    string Pose,
-    string Lighting,
+    string? CompanionName,
+    string? Outfit,
+    string? Setting,
+    string? Pose,
+    string? Lighting,
     int? Width,
     int? Height
 );
@@ -37,19 +37,19 @@ public class StudioController : ControllerBase
             return StatusCode(503, new { error = "Local Stable Diffusion engine (sd-server) is not running on port 7860." });
         }
 
-        var charName = string.IsNullOrWhiteSpace(req.CompanionName) ? "Riley Jensen" : req.CompanionName;
-        var outfit = string.IsNullOrWhiteSpace(req.Outfit) ? "casual cozy clothes" : req.Outfit;
-        var setting = string.IsNullOrWhiteSpace(req.Setting) ? "cozy bedroom" : req.Setting;
-        var pose = string.IsNullOrWhiteSpace(req.Pose) ? "looking at viewer, warm smile" : req.Pose;
-        var lighting = string.IsNullOrWhiteSpace(req.Lighting) ? "soft ambient lighting" : req.Lighting;
+        var charName = string.IsNullOrWhiteSpace(req?.CompanionName) ? "Riley Jensen" : req.CompanionName;
+        var outfit = string.IsNullOrWhiteSpace(req?.Outfit) ? "casual cozy clothes" : req.Outfit;
+        var setting = string.IsNullOrWhiteSpace(req?.Setting) ? "cozy bedroom" : req.Setting;
+        var pose = string.IsNullOrWhiteSpace(req?.Pose) ? "looking at viewer, warm smile" : req.Pose;
+        var lighting = string.IsNullOrWhiteSpace(req?.Lighting) ? "soft ambient lighting" : req.Lighting;
 
         var fullPrompt = $"1girl, {charName}, {outfit}, in {setting}, {pose}, {lighting}, masterpiece, best quality, highly detailed, realistic 8k photo";
 
         var (imgUrl, err) = await _sd.GenerateImageAsync(
             fullPrompt,
             "worst quality, low quality, distorted, bad anatomy, deformed",
-            req.Width ?? 512,
-            req.Height ?? 512
+            req?.Width ?? 512,
+            req?.Height ?? 512
         );
 
         if (imgUrl == null)
