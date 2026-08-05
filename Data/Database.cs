@@ -207,6 +207,30 @@ public class Database
         return list;
     });
 
+    public Task<Models.CharacterCard?> GetCard(string id) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, name, tagline, description, personality, scenario, first_msg, avatar_path FROM character_cards WHERE id = $id";
+        cmd.Parameters.AddWithValue("$id", id);
+        using var r = cmd.ExecuteReader();
+        if (r.Read())
+        {
+            return new Models.CharacterCard
+            {
+                Id = r.GetString(0),
+                Name = r.GetString(1),
+                Tagline = r.IsDBNull(2) ? "" : r.GetString(2),
+                Description = r.IsDBNull(3) ? "" : r.GetString(3),
+                Personality = r.IsDBNull(4) ? "" : r.GetString(4),
+                Scenario = r.IsDBNull(5) ? "" : r.GetString(5),
+                FirstMsg = r.IsDBNull(6) ? "" : r.GetString(6),
+                AvatarPath = r.IsDBNull(7) ? "" : r.GetString(7)
+            };
+        }
+        return (Models.CharacterCard?)null;
+    });
+
     public Task SaveCard(Models.CharacterCard c) => Task.Run(() =>
     {
         using var conn = Open();
