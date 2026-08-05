@@ -103,6 +103,16 @@ public class Database
                 created_at  TEXT DEFAULT (datetime('now'))
             );
 
+            CREATE TABLE IF NOT EXISTS calendar_events (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                card_id     TEXT NOT NULL,
+                event_title TEXT NOT NULL,
+                event_date  TEXT NOT NULL,
+                category    TEXT DEFAULT 'DateNight',
+                description TEXT,
+                created_at  TEXT DEFAULT (datetime('now'))
+            );
+
             CREATE TABLE IF NOT EXISTS conversations (
                 id           TEXT PRIMARY KEY,
                 card_id      TEXT NOT NULL,
@@ -492,6 +502,45 @@ public class Database
         cmd.Parameters.AddWithValue("$prompt", g.Prompt ?? "");
         cmd.Parameters.AddWithValue("$caption", g.Caption ?? "");
         cmd.Parameters.AddWithValue("$fav", g.IsFavorite ? 1 : 0);
+        cmd.ExecuteNonQuery();
+    });
+
+    public Task<List<Models.CalendarEventItem>> GetCalendarEvents(string cardId) => Task.Run(() =>
+    {
+        var list = new List<Models.CalendarEventItem>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, card_id, event_title, event_date, category, description FROM calendar_events WHERE card_id = $cardId ORDER BY event_date ASC;";
+        cmd.Parameters.AddWithValue("$cardId", cardId);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new Models.CalendarEventItem
+            {
+                Id = r.GetInt32(0),
+                CardId = r.GetString(1),
+                EventTitle = r.GetString(2),
+                EventDate = r.GetString(3),
+                Category = r.IsDBNull(4) ? "DateNight" : r.GetString(4),
+                Description = r.IsDBNull(5) ? "" : r.GetString(5)
+            });
+        }
+        return list;
+    });
+
+    public Task SaveCalendarEvent(Models.CalendarEventItem c) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO calendar_events (card_id, event_title, event_date, category, description)
+            VALUES ($cardId, $t, $d, $cat, $desc);
+            """;
+        cmd.Parameters.AddWithValue("$cardId", c.CardId);
+        cmd.Parameters.AddWithValue("$t", c.EventTitle);
+        cmd.Parameters.AddWithValue("$d", c.EventDate);
+        cmd.Parameters.AddWithValue("$cat", c.Category ?? "DateNight");
+        cmd.Parameters.AddWithValue("$desc", c.Description ?? "");
         cmd.ExecuteNonQuery();
     });
 }
