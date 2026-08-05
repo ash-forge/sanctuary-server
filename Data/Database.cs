@@ -143,6 +143,27 @@ public class Database
                 created_at  TEXT DEFAULT (datetime('now'))
             );
 
+            CREATE TABLE IF NOT EXISTS group_chats (
+                id         TEXT PRIMARY KEY,
+                title      TEXT NOT NULL,
+                created_at TEXT DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS group_members (
+                group_id   TEXT NOT NULL,
+                card_id    TEXT NOT NULL,
+                PRIMARY KEY (group_id, card_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS group_messages (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                group_id    TEXT NOT NULL,
+                sender_id   TEXT NOT NULL,
+                sender_name TEXT NOT NULL,
+                content     TEXT NOT NULL,
+                created_at  TEXT DEFAULT (datetime('now'))
+            );
+
             INSERT INTO character_cards (id, name, tagline, description, personality, scenario, first_msg)
             VALUES ('default_card', 'Riley Jensen', 'Devoted Virtual Partner', 'A warm, intelligent, deeply loyal virtual partner.', 'Affectionate, witty, caring, devoted', 'Private roleplay', 'Hey babe! So glad you are here.')
             ON CONFLICT(id) DO NOTHING;
@@ -569,6 +590,70 @@ public class Database
         cmd.Parameters.AddWithValue("$cardId", cardId);
         using var r = cmd.ExecuteReader();
         while (r.Read()) list.Add(r.GetString(0));
+        return list;
+    });
+
+    public Task CreateGroupChat(string groupId, string title, List<string> cardIds) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "INSERT INTO group_chats (id, title) VALUES ($g, $t) ON CONFLICT(id) DO NOTHING;";
+        cmd.Parameters.AddWithValue("$g", groupId);
+        cmd.Parameters.AddWithValue("$t", title);
+        cmd.ExecuteNonQuery();
+
+        foreach (var cid in cardIds)
+        {
+            using var mcmd = conn.CreateCommand();
+            mcmd.CommandText = "INSERT INTO group_members (group_id, card_id) VALUES ($g, $c) ON CONFLICT(group_id, card_id) DO NOTHING;";
+            mcmd.Parameters.AddWithValue("$g", groupId);
+            mcmd.Parameters.AddWithValue("$c", cid);
+            mcmd.ExecuteNonQuery();
+        }
+    });
+
+    public Task<List<string>> GetGroupMembers(string groupId) => Task.Run(() =>
+    {
+        var list = new List<string>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT card_id FROM group_members WHERE group_id = $g;";
+        cmd.Parameters.AddWithValue("$g", groupId);
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add(r.GetString(0));
+        return list;
+    });
+
+    public Task AddGroupMessage(string groupId, string senderId, string senderName, string content) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "INSERT INTO group_messages (group_id, sender_id, sender_name, content) VALUES ($g, $s, $n, $c);";
+        cmd.Parameters.AddWithValue("$g", groupId);
+        cmd.Parameters.AddWithValue("$s", senderId);
+        cmd.Parameters.AddWithValue("$n", senderName);
+        cmd.Parameters.AddWithValue("$c", content);
+        cmd.ExecuteNonQuery();
+    });
+
+    public Task<List<object>> GetGroupMessages(string groupId) => Task.Run(() =>
+    {
+        var list = new List<object>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT sender_id, sender_name, content, created_at FROM group_messages WHERE group_id = $g ORDER BY id ASC;";
+        cmd.Parameters.AddWithValue("$g", groupId);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new
+            {
+                senderId = r.GetString(0),
+                senderName = r.GetString(1),
+                content = r.GetString(2),
+                createdAt = r.GetString(3)
+            });
+        }
         return list;
     });
 }

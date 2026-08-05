@@ -52,11 +52,23 @@ public class StudioController : ControllerBase
             req?.Height ?? 512
         );
 
-        if (imgUrl == null)
-        {
-            return StatusCode(500, new { error = err ?? "Studio render failed." });
-        }
+        if (!string.IsNullOrEmpty(err)) return BadRequest(new { error = err });
 
-        return Ok(new { ok = true, url = imgUrl, prompt = fullPrompt });
+        return Ok(new { url = imgUrl, prompt = fullPrompt });
+    }
+
+    [HttpPost("vrm-snap")]
+    public async Task<IActionResult> RenderVrmSnap([FromBody] RenderStudioImageRequest req)
+    {
+        var ready = await _sd.IsSdAvailableAsync();
+        if (!ready) return StatusCode(503, new { error = "Offline SD sidecar not active." });
+
+        var pose = string.IsNullOrWhiteSpace(req?.Pose) ? "standing naturally, 3D VRM pose" : req.Pose;
+        var fullPrompt = $"1girl, Riley Jensen, 3D avatar pose {pose}, masterpiece, best quality, photorealistic, 8k render";
+
+        var (imgUrl, err) = await _sd.GenerateImageAsync(fullPrompt, "distorted, low quality", 512, 512);
+        if (!string.IsNullOrEmpty(err)) return BadRequest(new { error = err });
+
+        return Ok(new { ok = true, url = imgUrl, pose = pose });
     }
 }
