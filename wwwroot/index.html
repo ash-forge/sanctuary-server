@@ -158,6 +158,17 @@
                         <button class="btn btn-secondary" onclick="sendVirtualGift('Flowers 💐')">Send Flowers 💐</button>
                         <button class="btn btn-secondary" onclick="sendVirtualGift('Chocolates 🍫')">Send Chocolates 🍫</button>
                     </div>
+
+                    <!-- Wardrobe & Custom Outfit Box -->
+                    <div style="background:var(--surface-color); padding:16px; border-radius:12px; border:1px solid var(--border-color);">
+                        <h4 style="color:#fff; margin-bottom:8px;">👗 Partner Active Outfit & Custom Wardrobe</h4>
+                        <p style="color:#aaa; font-size:13px; margin-bottom:12px;">Type any custom outfit description below (e.g. <em>"vintage leather jacket & jeans"</em> or <em>"cozy Christmas sweater"</em>):</p>
+
+                        <div style="display:flex; gap:8px;">
+                            <input type="text" id="customOutfitInput" placeholder="Enter custom outfit..." style="flex:1; background:#0b0d13; color:#fff; border:1px solid var(--border-color); border-radius:8px; padding:8px 12px;">
+                            <button class="btn btn-primary" onclick="saveCustomOutfit()">Apply Outfit 👗</button>
+                        </div>
+                    </div>
                 </div>
             </section>
 

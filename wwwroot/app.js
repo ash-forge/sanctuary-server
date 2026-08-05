@@ -191,6 +191,23 @@ async function sendVirtualGift(giftName) {
     }
 }
 
+async function saveCustomOutfit() {
+    const text = document.getElementById('customOutfitInput').value.trim();
+    if (!text) return alert('Please enter an outfit description.');
+
+    try {
+        const resp = await fetch('/api/partner/wardrobe/custom', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cardId: 'default_card', customOutfitText: text })
+        });
+        const data = await resp.json();
+        if (data.ok) alert('👗 Active outfit set to: ' + data.customOutfit);
+    } catch (e) {
+        alert('Failed to set outfit: ' + e.message);
+    }
+}
+
 function escapeHtml(str) {
     return str.replace(/[&<>"']/g, function(m) {
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];

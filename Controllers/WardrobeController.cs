@@ -7,6 +7,7 @@ using SanctuaryServer.Models;
 namespace SanctuaryServer.Controllers;
 
 public record SelectOutfitDto(string CardId, string OutfitId);
+public record CustomOutfitDto(string CardId, string CustomOutfitText);
 
 [ApiController]
 [Route("api/partner/wardrobe")]
@@ -29,9 +30,14 @@ public class WardrobeController : ControllerBase
     }
 
     [HttpGet("{cardId}")]
-    public IActionResult GetWardrobe(string cardId)
+    public async Task<IActionResult> GetWardrobe(string cardId)
     {
-        return Ok(PresetWardrobe);
+        var custom = await _db.GetSetting($"outfit_{cardId}");
+        return Ok(new
+        {
+            presets = PresetWardrobe,
+            activeCustomOutfit = custom
+        });
     }
 
     [HttpPost("select")]
@@ -50,6 +56,22 @@ public class WardrobeController : ControllerBase
             ok = true,
             selected = item,
             message = $"Partner is now wearing: {item.Name} ❤️"
+        });
+    }
+
+    [HttpPost("custom")]
+    public async Task<IActionResult> SetCustomOutfit([FromBody] CustomOutfitDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.CustomOutfitText)) return BadRequest("Custom outfit description is required.");
+
+        var cardId = string.IsNullOrWhiteSpace(dto.CardId) ? "default_card" : dto.CardId;
+        await _db.SetSetting($"outfit_{cardId}", dto.CustomOutfitText.Trim());
+
+        return Ok(new
+        {
+            ok = true,
+            customOutfit = dto.CustomOutfitText.Trim(),
+            message = $"Custom outfit set: '{dto.CustomOutfitText.Trim()}' ❤️"
         });
     }
 }
