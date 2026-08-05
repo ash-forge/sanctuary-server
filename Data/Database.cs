@@ -142,6 +142,10 @@ public class Database
                 category    TEXT DEFAULT 'general',
                 created_at  TEXT DEFAULT (datetime('now'))
             );
+
+            INSERT INTO character_cards (id, name, tagline, description, personality, scenario, first_msg)
+            VALUES ('default_card', 'Riley Jensen', 'Devoted Virtual Partner', 'A warm, intelligent, deeply loyal virtual partner.', 'Affectionate, witty, caring, devoted', 'Private roleplay', 'Hey babe! So glad you are here.')
+            ON CONFLICT(id) DO NOTHING;
             """;
         cmd.ExecuteNonQuery();
     }
@@ -183,6 +187,7 @@ public class Database
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
+            INSERT INTO conversations (id, card_id, title) VALUES ($c, 'default_card', 'Private Session') ON CONFLICT(id) DO NOTHING;
             INSERT INTO messages (conversation_id, role, content, msg_uuid) VALUES ($c, $r, $cnt, $u);
             UPDATE conversations SET updated_at = datetime('now') WHERE id = $c;
             """;
