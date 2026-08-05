@@ -9,31 +9,31 @@ namespace SanctuaryServer.AI;
 
 public class SdImageGenerator
 {
-    private readonly HttpClient _http = new();
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(180) };
     public int SdPort { get; } = 7860;
 
     public async Task<bool> IsSdAvailableAsync()
     {
         try
         {
-            using var cts = new System.Threading.CancellationTokenSource(1500);
+            using var cts = new System.Threading.CancellationTokenSource(2500);
             var resp = await _http.GetAsync($"http://127.0.0.1:{SdPort}/sdapi/v1/sd-models", cts.Token);
             return resp.IsSuccessStatusCode;
         }
         catch { return false; }
     }
 
-    public async Task<string?> GenerateImageAsync(string prompt, string negativePrompt = "", int width = 512, int height = 768)
+    public async Task<string?> GenerateImageAsync(string prompt, string negativePrompt = "", int width = 512, int height = 512)
     {
         var url = $"http://127.0.0.1:{SdPort}/sdapi/v1/txt2img";
         var payload = new
         {
             prompt = prompt + ", masterpiece, best quality, highly detailed, realistic 8k photo",
             negative_prompt = string.IsNullOrEmpty(negativePrompt) ? "worst quality, low quality, distorted, bad anatomy, deformed" : negativePrompt,
-            steps = 20,
+            steps = 4,
             width,
             height,
-            cfg_scale = 7.0
+            cfg_scale = 2.0
         };
 
         var json = JsonSerializer.Serialize(payload);

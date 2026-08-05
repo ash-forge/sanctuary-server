@@ -91,10 +91,15 @@ async function renderStudioPhoto() {
 
     const preview = document.getElementById('studioPreview');
     const resultImg = document.getElementById('studioResultImg');
+    const statusText = document.getElementById('studioStatusText') || document.createElement('p');
+    statusText.id = 'studioStatusText';
+    statusText.style.color = '#888';
+    statusText.style.marginTop = '8px';
 
     preview.style.display = 'block';
-    resultImg.src = '';
-    resultImg.alt = 'Rendering offline Stable Diffusion photo...';
+    resultImg.style.display = 'none';
+    statusText.innerHTML = '⏳ <em>Rendering offline 512x512 photo via local Stable Diffusion (takes ~30-45s)...</em>';
+    if (!document.getElementById('studioStatusText')) preview.appendChild(statusText);
 
     try {
         const resp = await fetch('/api/studio/render', {
@@ -105,11 +110,13 @@ async function renderStudioPhoto() {
         const data = await resp.json();
         if (data.ok && data.url) {
             resultImg.src = data.url;
+            resultImg.style.display = 'inline-block';
+            statusText.innerHTML = '✨ <strong>Offline photo render complete!</strong>';
         } else {
-            alert('Studio error: ' + (data.error || 'Failed to render'));
+            statusText.innerHTML = '❌ <span style="color:#ff4444;">Studio render failed: ' + (data.error || 'Unknown error') + '</span>';
         }
     } catch (e) {
-        alert('Studio error: ' + e.message);
+        statusText.innerHTML = '❌ <span style="color:#ff4444;">Studio error: ' + e.message + '</span>';
     }
 }
 
