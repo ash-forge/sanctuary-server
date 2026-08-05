@@ -1,0 +1,35 @@
+using System;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using SanctuaryServer.AI;
+using SanctuaryServer.Data;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddSingleton<Database>();
+builder.Services.AddSingleton<LocalInferenceEngine>();
+builder.Services.AddControllers();
+
+var app = builder.Build();
+
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+app.MapControllers();
+
+var ai = app.Services.GetRequiredService<LocalInferenceEngine>();
+await ai.StartAsync();
+
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    ai.Stop();
+});
+
+Console.WriteLine("=================================================");
+Console.WriteLine("  🏛️ PROJECT SANCTUARY SERVER - ONLINE");
+Console.WriteLine("  Web UI: http://localhost:5200");
+Console.WriteLine("  100% Offline & Self-Hosted Privacy Engine");
+Console.WriteLine("=================================================");
+
+app.Run("http://0.0.0.0:5200");

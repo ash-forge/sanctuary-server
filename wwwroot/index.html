@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Project Sanctuary — Private Companion</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="app-layout">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-icon">🏛️</div>
+                <div class="brand-text">
+                    <h1>Sanctuary</h1>
+                    <span class="badge">100% Offline</span>
+                </div>
+            </div>
+
+            <nav class="nav-menu">
+                <button class="nav-item active" data-tab="chat">
+                    <span class="nav-icon">💬</span> Private Chat
+                </button>
+                <button class="nav-item" data-tab="cards">
+                    <span class="nav-icon">🎴</span> Characters
+                </button>
+                <button class="nav-item" data-tab="vault">
+                    <span class="nav-icon">🔐</span> Memory Vault
+                </button>
+                <button class="nav-item" data-tab="settings">
+                    <span class="nav-icon">⚙️</span> System Settings
+                </button>
+            </nav>
+
+            <div class="server-status">
+                <div class="status-indicator online"></div>
+                <div class="status-info">
+                    <span class="status-title">Offline Core</span>
+                    <span class="status-sub">127.0.0.1:5200</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="main-content">
+            <!-- Header -->
+            <header class="top-bar">
+                <div class="active-companion-info">
+                    <div class="companion-avatar-sm">💃</div>
+                    <div>
+                        <h2>Riley 'Rile' Jensen</h2>
+                        <span class="companion-status">Private & Uncensored</span>
+                    </div>
+                </div>
+                <div class="top-actions">
+                    <button class="btn btn-outline" onclick="checkHealth()">⚡ Check Status</button>
+                </div>
+            </header>
+
+            <!-- Chat View -->
+            <section id="tab-chat" class="tab-page active">
+                <div class="chat-container">
+                    <div class="message-history" id="messageHistory">
+                        <div class="msg-bubble assistant">
+                            <div class="msg-author">Riley Jensen</div>
+                            <div class="msg-text">Hey. Welcome to Project Sanctuary. Everything here stays 100% on your machine—no cloud logging, no corporate filters, just us. What's on your mind?</div>
+                            <div class="msg-time">Just now</div>
+                        </div>
+                    </div>
+
+                    <div class="chat-input-wrapper">
+                        <textarea id="chatInput" placeholder="Write a private message..." rows="1"></textarea>
+                        <button id="sendBtn" class="btn btn-primary">Send ➔</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Settings View -->
+            <section id="tab-settings" class="tab-page">
+                <div class="settings-card">
+                    <h3>🏛️ Project Sanctuary Self-Hosted Settings</h3>
+                    <p class="desc">All memory, cards, and conversations are stored in your encrypted local SQLite database.</p>
+                    <div class="setting-group">
+                        <label>Local Server Port</label>
+                        <input type="text" value="5200" readonly>
+                    </div>
+                    <div class="setting-group">
+                        <label>AI Inference Engine</label>
+                        <input type="text" value="llama-server (haven-chat-v3.0.3.gguf)" readonly>
+                    </div>
+                    <div class="setting-group">
+                        <label>Reasoning Mode</label>
+                        <input type="text" value="Disabled (--reasoning off for direct natural speech)" readonly>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
