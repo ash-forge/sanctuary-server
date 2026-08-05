@@ -25,6 +25,9 @@
                 <button class="nav-item active" data-tab="chat">
                     <span class="nav-icon">💬</span> Private Chat
                 </button>
+                <button class="nav-item" data-tab="studio">
+                    <span class="nav-icon">🎨</span> Visual Studio
+                </button>
                 <button class="nav-item" data-tab="cards">
                     <span class="nav-icon">🎴</span> Characters
                 </button>
@@ -75,6 +78,40 @@
                     <div class="chat-input-wrapper">
                         <textarea id="chatInput" placeholder="Write a private message..." rows="1"></textarea>
                         <button id="sendBtn" class="btn btn-primary">Send ➔</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Visual Studio View -->
+            <section id="tab-studio" class="tab-page">
+                <div class="settings-card" style="max-width:800px;">
+                    <h3>🎨 Interactive Visual Studio (Offline SD Render)</h3>
+                    <p class="desc">Configure companion outfit, setting, and pose to render instant 8K Stable Diffusion photos offline.</p>
+                    
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px;">
+                        <div class="setting-group">
+                            <label>Companion</label>
+                            <input type="text" id="studioCompanion" value="Riley Jensen">
+                        </div>
+                        <div class="setting-group">
+                            <label>Outfit</label>
+                            <input type="text" id="studioOutfit" value="faded band tee & denim cutoffs">
+                        </div>
+                        <div class="setting-group">
+                            <label>Setting / Room</label>
+                            <input type="text" id="studioSetting" value="sunlit cozy kitchen counter">
+                        </div>
+                        <div class="setting-group">
+                            <label>Camera Pose</label>
+                            <input type="text" id="studioPose" value="leaning back, warm playful smile, looking at viewer">
+                        </div>
+                    </div>
+
+                    <button class="btn btn-primary" style="margin-top:16px; width:100%;" onclick="renderStudioPhoto()">Render Offline Photo 🖼️</button>
+
+                    <div id="studioPreview" style="margin-top:20px; text-align:center; display:none;">
+                        <h4>Generated Offline Selfie:</h4>
+                        <img id="studioResultImg" src="" style="max-width:100%; border-radius:12px; margin-top:12px; border:1px solid var(--border-color);" />
                     </div>
                 </div>
             </section>

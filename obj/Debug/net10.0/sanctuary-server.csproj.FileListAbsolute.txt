@@ -41,7 +41,6 @@ C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\rjimswa.dswa.cache.json
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\rjsmrazor.dswa.cache.json
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\rjsmcshtml.dswa.cache.json
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\scopedcss\bundle\sanctuary-server.styles.css
-C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\9hbh3frymv-{0}-l1tje6ccxs-l1tje6ccxs.gz
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\c9rw9bv0n2-{0}-k12wkgj7vg-k12wkgj7vg.gz
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\staticwebassets.build.json
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\staticwebassets.build.json.cache
@@ -54,4 +53,5 @@ C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\refint\sanctuary-server
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\sanctuary-server.pdb
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\sanctuary-server.genruntimeconfig.cache
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\ref\sanctuary-server.dll
-C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\chpvgdcmwn-{0}-w5snteg82z-w5snteg82z.gz
+C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\chpvgdcmwn-{0}-wguhjbnkqu-wguhjbnkqu.gz
+C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\9hbh3frymv-{0}-kqlhiqbykl-kqlhiqbykl.gz

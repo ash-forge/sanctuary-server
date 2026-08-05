@@ -83,6 +83,36 @@ async function sendMessage() {
     }
 }
 
+async function renderStudioPhoto() {
+    const companionName = document.getElementById('studioCompanion').value;
+    const outfit = document.getElementById('studioOutfit').value;
+    const setting = document.getElementById('studioSetting').value;
+    const pose = document.getElementById('studioPose').value;
+
+    const preview = document.getElementById('studioPreview');
+    const resultImg = document.getElementById('studioResultImg');
+
+    preview.style.display = 'block';
+    resultImg.src = '';
+    resultImg.alt = 'Rendering offline Stable Diffusion photo...';
+
+    try {
+        const resp = await fetch('/api/studio/render', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ companionName, outfit, setting, pose })
+        });
+        const data = await resp.json();
+        if (data.ok && data.url) {
+            resultImg.src = data.url;
+        } else {
+            alert('Studio error: ' + (data.error || 'Failed to render'));
+        }
+    } catch (e) {
+        alert('Studio error: ' + e.message);
+    }
+}
+
 function escapeHtml(str) {
     return str.replace(/[&<>"']/g, function(m) {
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];
