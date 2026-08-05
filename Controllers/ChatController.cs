@@ -1,0 +1,92 @@
+using System;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc;
+using SanctuaryServer.AI;
+using SanctuaryServer.Chat;
+using SanctuaryServer.Data;
+using SanctuaryServer.Models;
+
+namespace SanctuaryServer.Controllers;
+
+public record SendMessageRequest(string ConversationId, string CardId, string Message, string? MessageUuid);
+
+[ApiController]
+[Route("api/chat")]
+public class ChatController : ControllerBase
+{
+    private readonly Database _db;
+    private readonly LocalInferenceEngine _ai;
+    private readonly SdImageGenerator _sd;
+
+    public ChatController(Database db, LocalInferenceEngine ai, SdImageGenerator sd)
+    {
+        _db = db;
+        _ai = ai;
+        _sd = sd;
+    }
+
+    [HttpGet("history/{conversationId}")]
+    public async Task<IActionResult> GetHistory(string conversationId)
+    {
+        var msgs = await _db.GetMessages(conversationId);
+        return Ok(msgs);
+    }
+
+    [HttpPost("send")]
+    public async Task<IActionResult> Send([FromBody] SendMessageRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.Message)) return BadRequest("Message is required.");
+
+        var convId = string.IsNullOrWhiteSpace(req.ConversationId) ? "default_session" : req.ConversationId;
+        var cardId = string.IsNullOrWhiteSpace(req.CardId) ? "default_card" : req.CardId;
+
+        // 1. Save user message
+        await _db.AddMessage(convId, "user", req.Message, req.MessageUuid);
+
+        // 2. Fetch card or fallback
+        var cards = await _db.GetCards();
+        var card = cards.Find(c => c.Id == cardId) ?? new CharacterCard
+        {
+            Name = "Riley Jensen",
+            Description = "A loving tomboy roomie who is fiercely practical, warm, and loyal.",
+            SystemPrompt = "Speak in natural, casual everyday conversational language. Speak smoothly as a real person. NEVER use robotic or technical jargon."
+        };
+
+        // 3. Build system prompt
+        var systemPrompt = SanctuaryPromptBuilder.BuildSystemPrompt(card, "User");
+
+        // 4. Generate AI response
+        var reply = await _ai.GenerateResponseAsync(systemPrompt, req.Message);
+        if (string.IsNullOrWhiteSpace(reply))
+        {
+            reply = "I'm right here with you. (Offline standby)";
+        }
+
+        // 5. Save assistant reply
+        var asstUuid = !string.IsNullOrEmpty(req.MessageUuid) ? $"asst_{req.MessageUuid}" : null;
+        await _db.AddMessage(convId, "assistant", reply, asstUuid);
+
+        // 6. Check for auto selfie trigger
+        string? triggerSelfieUrl = null;
+        if (SmartSelfieEngine.ShouldAutoTriggerSelfie(reply) || SmartSelfieEngine.ShouldAutoTriggerSelfie(req.Message))
+        {
+            var sdAvailable = await _sd.IsSdAvailableAsync();
+            if (sdAvailable)
+            {
+                var selfiePrompt = SmartSelfieEngine.ExtractSelfiePrompt(reply, card.Name, card.Description);
+                triggerSelfieUrl = await _sd.GenerateImageAsync(selfiePrompt);
+            }
+        }
+
+        return Ok(new
+        {
+            ok = true,
+            reply,
+            selfieUrl = triggerSelfieUrl
+        });
+    }
+}

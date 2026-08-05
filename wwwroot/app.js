@@ -27,14 +27,15 @@ document.getElementById('chatInput')?.addEventListener('keydown', (e) => {
     }
 });
 
-function sendMessage() {
+async function sendMessage() {
     const input = document.getElementById('chatInput');
     const text = input.value.trim();
     if (!text) return;
 
     const history = document.getElementById('messageHistory');
+    const msgUuid = 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
     
-    // User message
+    // Render user message
     const userDiv = document.createElement('div');
     userDiv.className = 'msg-bubble user';
     userDiv.innerHTML = `<div class="msg-author">You</div><div class="msg-text">${escapeHtml(text)}</div><div class="msg-time">Just now</div>`;
@@ -42,14 +43,44 @@ function sendMessage() {
     input.value = '';
     history.scrollTop = history.scrollHeight;
 
-    // Simulate direct response or backend stream
-    setTimeout(() => {
+    // Render typing indicator
+    const typingDiv = document.createElement('div');
+    typingDiv.className = 'msg-bubble assistant typing';
+    typingDiv.id = 'typingIndicator';
+    typingDiv.innerHTML = `<div class="msg-author">Riley Jensen</div><div class="msg-text"><em>thinking...</em></div>`;
+    history.appendChild(typingDiv);
+    history.scrollTop = history.scrollHeight;
+
+    try {
+        const resp = await fetch('/api/chat/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                conversationId: 'default_session',
+                cardId: 'default_card',
+                message: text,
+                messageUuid: msgUuid
+            })
+        });
+
+        const data = await resp.json();
+        typingDiv.remove();
+
         const asstDiv = document.createElement('div');
         asstDiv.className = 'msg-bubble assistant';
-        asstDiv.innerHTML = `<div class="msg-author">Riley Jensen</div><div class="msg-text">I've got you. All your data and interactions stay 100% offline right here on your hardware.</div><div class="msg-time">Just now</div>`;
+        let contentHtml = `<div class="msg-author">Riley Jensen</div><div class="msg-text">${escapeHtml(data.reply)}</div>`;
+        if (data.selfieUrl) {
+            contentHtml += `<div class="msg-selfie"><img src="${data.selfieUrl}" style="max-width:100%; border-radius:12px; margin-top:8px;" /></div>`;
+        }
+        contentHtml += `<div class="msg-time">Just now</div>`;
+        asstDiv.innerHTML = contentHtml;
+
         history.appendChild(asstDiv);
         history.scrollTop = history.scrollHeight;
-    }, 600);
+    } catch (e) {
+        typingDiv.remove();
+        alert('Chat error: ' + e.message);
+    }
 }
 
 function escapeHtml(str) {
