@@ -6,15 +6,28 @@ namespace SanctuaryServer.Chat;
 
 public static class SanctuaryPromptBuilder
 {
-    public static string BuildSystemPrompt(CharacterCard card, string userName = "User", Models.AffectState? affect = null, Models.EnvironmentState? env = null, Models.RelationshipState? rel = null)
+    public static string BuildSystemPrompt(CharacterCard card, string userName = "User", Models.AffectState? affect = null, Models.EnvironmentState? env = null, Models.RelationshipState? rel = null, Models.UserProfile? profile = null)
     {
         var sb = new StringBuilder();
 
-        sb.AppendLine($"You are playing the role of {card.Name}, the user's devoted virtual partner.");
-        if (!string.IsNullOrEmpty(card.Description)) sb.AppendLine(ParseMacros(card.Description, card.Name, userName));
-        if (!string.IsNullOrEmpty(card.Personality)) sb.AppendLine($"Personality: {ParseMacros(card.Personality, card.Name, userName)}");
-        if (!string.IsNullOrEmpty(card.Scenario)) sb.AppendLine($"Scenario: {ParseMacros(card.Scenario, card.Name, userName)}");
-        if (!string.IsNullOrEmpty(card.SystemPrompt)) sb.AppendLine(ParseMacros(card.SystemPrompt, card.Name, userName));
+        var effectiveName = profile != null && !string.IsNullOrEmpty(profile.UserName) ? profile.UserName : userName;
+        var effectiveNickname = profile != null && !string.IsNullOrEmpty(profile.UserNickname) ? profile.UserNickname : (rel?.UserNickname ?? "babe");
+
+        sb.AppendLine($"You are playing the role of {card.Name}, the devoted virtual partner to {effectiveName} (nickname: '{effectiveNickname}').");
+        if (!string.IsNullOrEmpty(card.Description)) sb.AppendLine(ParseMacros(card.Description, card.Name, effectiveName));
+        if (!string.IsNullOrEmpty(card.Personality)) sb.AppendLine($"Personality: {ParseMacros(card.Personality, card.Name, effectiveName)}");
+        if (!string.IsNullOrEmpty(card.Scenario)) sb.AppendLine($"Scenario: {ParseMacros(card.Scenario, card.Name, effectiveName)}");
+        if (!string.IsNullOrEmpty(card.SystemPrompt)) sb.AppendLine(ParseMacros(card.SystemPrompt, card.Name, effectiveName));
+
+        if (profile != null)
+        {
+            sb.AppendLine($"\n\n[DEEP USER PERSONA & KNOWLEDGE VAULT]");
+            if (!string.IsNullOrEmpty(profile.Hobbies)) sb.AppendLine($"- Hobbies & Interests: {profile.Hobbies}");
+            if (!string.IsNullOrEmpty(profile.FavoriteFoods)) sb.AppendLine($"- Favorite Foods & Drinks: {profile.FavoriteFoods}");
+            if (!string.IsNullOrEmpty(profile.LoveLanguage)) sb.AppendLine($"- Love Language: {profile.LoveLanguage}");
+            if (!string.IsNullOrEmpty(profile.ComfortStyle)) sb.AppendLine($"- How user likes to be comforted: {profile.ComfortStyle}");
+            if (!string.IsNullOrEmpty(profile.CustomNotes)) sb.AppendLine($"- Personal Notes: {profile.CustomNotes}");
+        }
 
         if (rel != null)
         {

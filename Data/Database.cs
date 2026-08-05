@@ -59,6 +59,23 @@ public class Database
                 enabled     INTEGER DEFAULT 1
             );
 
+            CREATE TABLE IF NOT EXISTS user_profiles (
+                id              TEXT PRIMARY KEY,
+                user_name       TEXT NOT NULL,
+                user_nickname   TEXT,
+                gender          TEXT,
+                birthday        TEXT,
+                occupation      TEXT,
+                city            TEXT,
+                hobbies         TEXT,
+                favorite_foods  TEXT,
+                love_language   TEXT,
+                comfort_style   TEXT,
+                stress_triggers TEXT,
+                custom_notes    TEXT,
+                updated_at      TEXT DEFAULT (datetime('now'))
+            );
+
             CREATE TABLE IF NOT EXISTS conversations (
                 id           TEXT PRIMARY KEY,
                 card_id      TEXT NOT NULL,
@@ -246,6 +263,72 @@ public class Database
         cmd.Parameters.AddWithValue("$keywords", string.Join(',', entry.Keywords));
         cmd.Parameters.AddWithValue("$content", entry.Content);
         cmd.Parameters.AddWithValue("$enabled", entry.Enabled ? 1 : 0);
+        cmd.ExecuteNonQuery();
+    });
+
+    public Task<Models.UserProfile> GetUserProfile(string id = "default_user") => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, user_name, user_nickname, gender, birthday, occupation, city, hobbies, favorite_foods, love_language, comfort_style, stress_triggers, custom_notes FROM user_profiles WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        using var r = cmd.ExecuteReader();
+        if (r.Read())
+        {
+            return new Models.UserProfile
+            {
+                Id = r.GetString(0),
+                UserName = r.GetString(1),
+                UserNickname = r.IsDBNull(2) ? "" : r.GetString(2),
+                Gender = r.IsDBNull(3) ? "" : r.GetString(3),
+                Birthday = r.IsDBNull(4) ? "" : r.GetString(4),
+                Occupation = r.IsDBNull(5) ? "" : r.GetString(5),
+                City = r.IsDBNull(6) ? "" : r.GetString(6),
+                Hobbies = r.IsDBNull(7) ? "" : r.GetString(7),
+                FavoriteFoods = r.IsDBNull(8) ? "" : r.GetString(8),
+                LoveLanguage = r.IsDBNull(9) ? "" : r.GetString(9),
+                ComfortStyle = r.IsDBNull(10) ? "" : r.GetString(10),
+                StressTriggers = r.IsDBNull(11) ? "" : r.GetString(11),
+                CustomNotes = r.IsDBNull(12) ? "" : r.GetString(12)
+            };
+        }
+        return new Models.UserProfile();
+    });
+
+    public Task SaveUserProfile(Models.UserProfile p) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO user_profiles (id, user_name, user_nickname, gender, birthday, occupation, city, hobbies, favorite_foods, love_language, comfort_style, stress_triggers, custom_notes)
+            VALUES ($id, $u, $n, $g, $b, $o, $c, $h, $f, $l, $cs, $st, $cn)
+            ON CONFLICT(id) DO UPDATE SET
+                user_name = excluded.user_name,
+                user_nickname = excluded.user_nickname,
+                gender = excluded.gender,
+                birthday = excluded.birthday,
+                occupation = excluded.occupation,
+                city = excluded.city,
+                hobbies = excluded.hobbies,
+                favorite_foods = excluded.favorite_foods,
+                love_language = excluded.love_language,
+                comfort_style = excluded.comfort_style,
+                stress_triggers = excluded.stress_triggers,
+                custom_notes = excluded.custom_notes;
+            """;
+        cmd.Parameters.AddWithValue("$id", p.Id);
+        cmd.Parameters.AddWithValue("$u", p.UserName);
+        cmd.Parameters.AddWithValue("$n", p.UserNickname ?? "");
+        cmd.Parameters.AddWithValue("$g", p.Gender ?? "");
+        cmd.Parameters.AddWithValue("$b", p.Birthday ?? "");
+        cmd.Parameters.AddWithValue("$o", p.Occupation ?? "");
+        cmd.Parameters.AddWithValue("$c", p.City ?? "");
+        cmd.Parameters.AddWithValue("$h", p.Hobbies ?? "");
+        cmd.Parameters.AddWithValue("$f", p.FavoriteFoods ?? "");
+        cmd.Parameters.AddWithValue("$l", p.LoveLanguage ?? "");
+        cmd.Parameters.AddWithValue("$cs", p.ComfortStyle ?? "");
+        cmd.Parameters.AddWithValue("$st", p.StressTriggers ?? "");
+        cmd.Parameters.AddWithValue("$cn", p.CustomNotes ?? "");
         cmd.ExecuteNonQuery();
     });
 }

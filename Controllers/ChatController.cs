@@ -60,9 +60,10 @@ public class ChatController : ControllerBase
         var loreEntries = await _db.GetLorebooks(cardId);
         var triggeredLore = LorebookEngine.FindTriggeredEntries(req.Message, loreEntries);
 
-        // 4. Build system prompt with Virtual Partner Relationship State
-        var relState = new RelationshipState { CardId = cardId, Stage = "Deep Intimacy", UserNickname = "babe", PartnerNickname = card.Name };
-        var systemPrompt = SanctuaryPromptBuilder.BuildSystemPrompt(card, "User", null, null, relState);
+        // 4. Build system prompt with Virtual Partner Relationship & User Persona Vault
+        var userProfile = await _db.GetUserProfile();
+        var relState = new RelationshipState { CardId = cardId, Stage = "Deep Intimacy", UserNickname = userProfile.UserNickname, PartnerNickname = card.Name };
+        var systemPrompt = SanctuaryPromptBuilder.BuildSystemPrompt(card, userProfile.UserName, null, null, relState, userProfile);
         if (triggeredLore.Count > 0)
         {
             systemPrompt += LorebookEngine.FormatLoreInjection(triggeredLore);
