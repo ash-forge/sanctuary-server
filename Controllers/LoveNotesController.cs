@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
+using SanctuaryServer.AI;
 using SanctuaryServer.Data;
 using SanctuaryServer.Models;
 
@@ -23,15 +24,31 @@ public class LoveNotesController : ControllerBase
         var notes = await _db.GetLoveNotes(cardId);
         if (notes.Count == 0)
         {
+            var profile = await _db.GetUserProfile();
+            var text = LoveNoteGenerator.GeneratePersonalNote("Riley", profile);
             var seed = new LoveNoteItem
             {
                 CardId = cardId,
-                NoteText = "Hey babe! Just wanted to leave you a quick note to say I love working on cool projects together. Hope you're having an awesome day! ❤️"
+                NoteText = text
             };
             await _db.SaveLoveNote(seed);
             notes = new List<LoveNoteItem> { seed };
         }
         return Ok(notes);
+    }
+
+    [HttpPost("generate")]
+    public async Task<IActionResult> GenerateNewNote([FromQuery] string cardId = "default_card")
+    {
+        var profile = await _db.GetUserProfile();
+        var text = LoveNoteGenerator.GeneratePersonalNote("Riley", profile);
+        var note = new LoveNoteItem
+        {
+            CardId = cardId,
+            NoteText = text
+        };
+        await _db.SaveLoveNote(note);
+        return Ok(new { ok = true, note });
     }
 
     [HttpPost]
