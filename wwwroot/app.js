@@ -6,6 +6,10 @@ document.querySelectorAll('.nav-item').forEach(btn => {
         const tabId = 'tab-' + btn.getAttribute('data-tab');
         const page = document.getElementById(tabId);
         if (page) page.classList.add('active');
+
+        if (btn.getAttribute('data-tab') === 'avatar3d' && window.initVrmStage) {
+            setTimeout(() => window.initVrmStage('vrmCanvas'), 100);
+        }
     });
 });
 
