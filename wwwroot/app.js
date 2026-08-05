@@ -236,6 +236,44 @@ async function fetchWouldYouRather() {
     }
 }
 
+async function fetchTruthOrDare() {
+    try {
+        const resp = await fetch('/api/partner/minigames/truth-or-dare');
+        const data = await resp.json();
+        if (data.ok && data.prompt) {
+            document.getElementById('gameResultBox').style.display = 'block';
+            document.getElementById('gameTitle').innerText = '😏 Truth or Dare';
+            document.getElementById('gameContent').innerHTML = `<strong>${data.partnerMessage}</strong><br><br>${data.prompt}`;
+        }
+    } catch (e) {
+        alert('Game error: ' + e.message);
+    }
+}
+
+async function uploadVrmModelFile(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('cardId', 'default_card');
+
+    try {
+        const resp = await fetch('/api/avatar/upload', {
+            method: 'POST',
+            body: formData
+        });
+        const data = await resp.json();
+        if (data.ok) {
+            alert('💃 3D VRM Model uploaded successfully! Companion avatar will auto-update.');
+        } else {
+            alert('Upload failed: ' + (data.error || 'Unknown error'));
+        }
+    } catch (e) {
+        alert('Upload network error: ' + e.message);
+    }
+}
+
 function escapeHtml(str) {
     return str.replace(/[&<>"']/g, function(m) {
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];

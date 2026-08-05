@@ -181,9 +181,10 @@
                     <h3>🔮 Daily Fortune & Playful Games</h3>
                     <p class="desc">Interactive fortunes, mood advice, and 2-player choice games with your virtual partner.</p>
 
-                    <div style="display:flex; gap:12px; margin-bottom:20px;">
+                    <div style="display:flex; gap:12px; margin-bottom:20px; flex-wrap:wrap;">
                         <button class="btn btn-primary" onclick="fetchDailyFortune()">Get Today's Partner Fortune 🔮</button>
                         <button class="btn btn-secondary" onclick="fetchWouldYouRather()">Play "Would You Rather" 🎮</button>
+                        <button class="btn btn-secondary" style="background:var(--secondary-color);" onclick="fetchTruthOrDare()">Play "Truth or Dare" 😏</button>
                     </div>
 
                     <div id="gameResultBox" style="background:var(--surface-color); padding:16px; border-radius:12px; border:1px solid var(--border-color); color:#fff; display:none;">
@@ -197,13 +198,18 @@
             <section id="tab-avatar3d" class="tab-page">
                 <div class="settings-card" style="max-width:800px; text-align:center;">
                     <h3>💃 Interactive 3D VRM Avatar Stage</h3>
-                    <p class="desc">Render real-time 3D VRM companion avatars with idle animations, expression morphing, and lip-syncing.</p>
+                    <p class="desc">Render real-time 3D VRM companion avatars with idle animations, expression morphing, and autonomous pose updates.</p>
+
+                    <div style="margin-bottom:12px; display:flex; justify-content:center; gap:12px;">
+                        <input type="file" id="vrmFileInput" accept=".vrm,.glb,.gltf" style="display:none;" onchange="uploadVrmModelFile(event)">
+                        <button class="btn btn-primary" onclick="document.getElementById('vrmFileInput').click()">Upload Custom .VRM / .GLB Model 📤</button>
+                    </div>
 
                     <div style="width:100%; height:450px; background:#000; border-radius:16px; position:relative; overflow:hidden; border:1px solid var(--border-color); margin-top:16px;">
                         <canvas id="vrmCanvas" style="width:100%; height:100%;"></canvas>
                     </div>
 
-                    <div style="margin-top:16px; display:flex; justify-center:center; gap:12px;">
+                    <div style="margin-top:16px; display:flex; justify-content:center; gap:12px;">
                         <button class="btn btn-secondary" onclick="setVrmExpression('happy')">Smile 😊</button>
                         <button class="btn btn-secondary" onclick="setVrmExpression('relaxed')">Relaxed 😌</button>
                         <button class="btn btn-secondary" onclick="setVrmExpression('surprised')">Surprised 😮</button>
