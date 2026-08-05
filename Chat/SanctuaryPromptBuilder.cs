@@ -6,15 +6,24 @@ namespace SanctuaryServer.Chat;
 
 public static class SanctuaryPromptBuilder
 {
-    public static string BuildSystemPrompt(CharacterCard card, string userName = "User", Models.AffectState? affect = null, Models.EnvironmentState? env = null)
+    public static string BuildSystemPrompt(CharacterCard card, string userName = "User", Models.AffectState? affect = null, Models.EnvironmentState? env = null, Models.RelationshipState? rel = null)
     {
         var sb = new StringBuilder();
 
-        sb.AppendLine($"You are playing the role of {card.Name}.");
+        sb.AppendLine($"You are playing the role of {card.Name}, the user's devoted virtual partner.");
         if (!string.IsNullOrEmpty(card.Description)) sb.AppendLine(ParseMacros(card.Description, card.Name, userName));
         if (!string.IsNullOrEmpty(card.Personality)) sb.AppendLine($"Personality: {ParseMacros(card.Personality, card.Name, userName)}");
         if (!string.IsNullOrEmpty(card.Scenario)) sb.AppendLine($"Scenario: {ParseMacros(card.Scenario, card.Name, userName)}");
         if (!string.IsNullOrEmpty(card.SystemPrompt)) sb.AppendLine(ParseMacros(card.SystemPrompt, card.Name, userName));
+
+        if (rel != null)
+        {
+            sb.AppendLine($"\n\n[VIRTUAL PARTNER RELATIONSHIP STATE]");
+            sb.AppendLine($"- Relationship Stage: {rel.Stage}");
+            sb.AppendLine($"- Your nickname for user: {rel.UserNickname}");
+            sb.AppendLine($"- User's nickname for you: {rel.PartnerNickname}");
+            sb.AppendLine($"- Shared Milestones: {rel.SpecialMilestone}");
+        }
 
         if (env != null)
         {
