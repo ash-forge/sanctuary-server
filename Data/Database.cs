@@ -85,6 +85,24 @@ public class Database
                 created_at  TEXT DEFAULT (datetime('now'))
             );
 
+            CREATE TABLE IF NOT EXISTS love_notes (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                card_id     TEXT NOT NULL,
+                note_text   TEXT NOT NULL,
+                is_read     INTEGER DEFAULT 0,
+                created_at  TEXT DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS gallery_items (
+                id          TEXT PRIMARY KEY,
+                card_id     TEXT NOT NULL,
+                image_url   TEXT NOT NULL,
+                prompt      TEXT,
+                caption     TEXT,
+                is_favorite INTEGER DEFAULT 0,
+                created_at  TEXT DEFAULT (datetime('now'))
+            );
+
             CREATE TABLE IF NOT EXISTS conversations (
                 id           TEXT PRIMARY KEY,
                 card_id      TEXT NOT NULL,
@@ -375,6 +393,81 @@ public class Database
         cmd.Parameters.AddWithValue("$entryDate", d.EntryDate ?? DateTime.Now.ToString("yyyy-MM-dd"));
         cmd.Parameters.AddWithValue("$mood", d.Mood ?? "Thoughtful");
         cmd.Parameters.AddWithValue("$content", d.Content);
+        cmd.ExecuteNonQuery();
+    });
+
+    public Task<List<Models.LoveNoteItem>> GetLoveNotes(string cardId) => Task.Run(() =>
+    {
+        var list = new List<Models.LoveNoteItem>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, card_id, note_text, is_read FROM love_notes WHERE card_id = $cardId ORDER BY id DESC LIMIT 20;";
+        cmd.Parameters.AddWithValue("$cardId", cardId);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new Models.LoveNoteItem
+            {
+                Id = r.GetInt32(0),
+                CardId = r.GetString(1),
+                NoteText = r.GetString(2),
+                IsRead = r.GetInt32(3) == 1
+            });
+        }
+        return list;
+    });
+
+    public Task SaveLoveNote(Models.LoveNoteItem n) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "INSERT INTO love_notes (card_id, note_text, is_read) VALUES ($cardId, $noteText, $isRead);";
+        cmd.Parameters.AddWithValue("$cardId", n.CardId);
+        cmd.Parameters.AddWithValue("$noteText", n.NoteText);
+        cmd.Parameters.AddWithValue("$isRead", n.IsRead ? 1 : 0);
+        cmd.ExecuteNonQuery();
+    });
+
+    public Task<List<Models.GalleryItem>> GetGalleryItems(string cardId) => Task.Run(() =>
+    {
+        var list = new List<Models.GalleryItem>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, card_id, image_url, prompt, caption, is_favorite FROM gallery_items WHERE card_id = $cardId ORDER BY created_at DESC;";
+        cmd.Parameters.AddWithValue("$cardId", cardId);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new Models.GalleryItem
+            {
+                Id = r.GetString(0),
+                CardId = r.GetString(1),
+                ImageUrl = r.GetString(2),
+                Prompt = r.IsDBNull(3) ? "" : r.GetString(3),
+                Caption = r.IsDBNull(4) ? "" : r.GetString(4),
+                IsFavorite = r.GetInt32(5) == 1
+            });
+        }
+        return list;
+    });
+
+    public Task SaveGalleryItem(Models.GalleryItem g) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO gallery_items (id, card_id, image_url, prompt, caption, is_favorite)
+            VALUES ($id, $cardId, $url, $prompt, $caption, $fav)
+            ON CONFLICT(id) DO UPDATE SET
+                caption = excluded.caption,
+                is_favorite = excluded.is_favorite;
+            """;
+        cmd.Parameters.AddWithValue("$id", g.Id);
+        cmd.Parameters.AddWithValue("$cardId", g.CardId);
+        cmd.Parameters.AddWithValue("$url", g.ImageUrl);
+        cmd.Parameters.AddWithValue("$prompt", g.Prompt ?? "");
+        cmd.Parameters.AddWithValue("$caption", g.Caption ?? "");
+        cmd.Parameters.AddWithValue("$fav", g.IsFavorite ? 1 : 0);
         cmd.ExecuteNonQuery();
     });
 }
