@@ -41,8 +41,6 @@ C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\rjimswa.dswa.cache.js
 C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\rjsmrazor.dswa.cache.json
 C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\rjsmcshtml.dswa.cache.json
 C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\scopedcss\bundle\sanctuary-server.styles.css
-C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\compressed\chpvgdcmwn-{0}-g4afk90b81-g4afk90b81.gz
-C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\compressed\9hbh3frymv-{0}-bror28flfb-bror28flfb.gz
 C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\compressed\c9rw9bv0n2-{0}-k12wkgj7vg-k12wkgj7vg.gz
 C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\compressed\suv52bxd7x-{0}-456wh79f6z-456wh79f6z.gz
 C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\staticwebassets.build.json
@@ -56,3 +54,7 @@ C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\refint\sanctuary-serv
 C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\sanctuary-server.pdb
 C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\sanctuary-server.genruntimeconfig.cache
 C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\ref\sanctuary-server.dll
+C:\Users\admin\source\sanctuary-server\bin\Release\net10.0\appsettings.json
+C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\compressed\chpvgdcmwn-{0}-ll4kw08en6-ll4kw08en6.gz
+C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\compressed\9hbh3frymv-{0}-66770xl3jl-66770xl3jl.gz
+C:\Users\admin\source\sanctuary-server\obj\Release\net10.0\compressed\qmwncwbrqg-{0}-o5c0o2uxhk-o5c0o2uxhk.gz

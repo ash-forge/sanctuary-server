@@ -55,5 +55,5 @@ C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\sanctuary-server.genrun
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\ref\sanctuary-server.dll
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\suv52bxd7x-{0}-456wh79f6z-456wh79f6z.gz
 C:\Users\admin\source\sanctuary-server\bin\Debug\net10.0\appsettings.json
-C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\chpvgdcmwn-{0}-lxftx9t3cg-lxftx9t3cg.gz
 C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\9hbh3frymv-{0}-66770xl3jl-66770xl3jl.gz
+C:\Users\admin\source\sanctuary-server\obj\Debug\net10.0\compressed\chpvgdcmwn-{0}-ll4kw08en6-ll4kw08en6.gz

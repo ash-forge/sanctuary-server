@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Autonomous 3D VRM Companion Engine</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background-color: #0b0d13; color: #fff; font-family: sans-serif; overflow: hidden; height: 100vh; display: flex; flex-direction: column; }
+        #canvas-container { flex: 1; position: relative; width: 100%; height: 100%; }
+        canvas { width: 100%; height: 100%; display: block; }
+        .status-badge { position: absolute; top: 16px; left: 16px; z-index: 10; background: rgba(22, 27, 38, 0.85); padding: 8px 14px; border-radius: 20px; font-size: 12px; border: 1px solid rgba(255, 255, 255, 0.1); backdrop-filter: blur(8px); }
+        .controls { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; z-index: 10; background: rgba(22, 27, 38, 0.85); padding: 8px 12px; border-radius: 24px; border: 1px solid rgba(255, 255, 255, 0.1); backdrop-filter: blur(8px); }
+        button { background: #8b5cf6; color: #fff; border: none; padding: 8px 14px; border-radius: 16px; font-weight: bold; font-size: 12px; cursor: pointer; }
+        button:active { transform: scale(0.95); }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+</head>
+<body>
+    <div id="canvas-container">
+        <div class="status-badge" id="statusBadge">3D VRM Engine Active • Autonomous Mode</div>
+        <canvas id="vrmCanvas"></canvas>
+        <div class="controls">
+            <button onclick="setExpression('happy')">Smile 😊</button>
+            <button onclick="setExpression('blush')">Blush 😳</button>
+            <button onclick="setExpression('surprised')">Surprised 😮</button>
+            <button onclick="setExpression('wink')">Wink 😉</button>
+        </div>
+    </div>
+
+    <script>
+        let scene, camera, renderer, avatarGroup, eyeLeft, eyeRight, mouth, hairGroup;
+        let activePose = "idle";
+        let serverUrl = window.location.origin.includes('file') ? 'http://100.95.198.162:5200' : window.location.origin;
+
+        function initStage() {
+            const canvas = document.getElementById('vrmCanvas');
+            scene = new THREE.Scene();
+            
+            camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100.0);
+            camera.position.set(0, 1.1, 2.5);
+
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+            scene.add(ambientLight);
+
+            const keyLight = new THREE.DirectionalLight(0xffffff, 0.9);
+            keyLight.position.set(1, 2, 1.5);
+            scene.add(keyLight);
+
+            const fillLight = new THREE.PointLight(0xec4899, 1.5, 10);
+            fillLight.position.set(-1.2, 1.5, 0.8);
+            scene.add(fillLight);
+
+            avatarGroup = new THREE.Group();
+
+            // Try loading realistic 3D character avatar GLB model
+            if (typeof THREE.GLTFLoader !== 'undefined') {
+                const loader = new THREE.GLTFLoader();
+                loader.load(
+                    'models/default_avatar.glb',
+                    function(gltf) {
+                        const customModel = gltf.scene;
+                        customModel.position.set(0, -0.6, 0);
+                        customModel.scale.set(1.1, 1.1, 1.1);
+                        avatarGroup.add(customModel);
+                        document.getElementById('statusBadge').innerText = "3D Avatar Engine Active • Riley Jensen 💃";
+                    },
+                    undefined,
+                    function(error) {
+                        loader.load(
+                            serverUrl + '/api/avatar/model/default_card',
+                            function(gltf) {
+                                const customModel = gltf.scene;
+                                customModel.position.set(0, -0.6, 0);
+                                avatarGroup.add(customModel);
+                                document.getElementById('statusBadge').innerText = "Loaded Custom 3D VRM Model 💃";
+                            },
+                            undefined,
+                            function(err) {
+                                buildStylizedAvatar();
+                            }
+                        );
+                    }
+                );
+            } else {
+                buildStylizedAvatar();
+            }
+
+            scene.add(avatarGroup);
+            animate();
+
+            // Autonomous state polling
+            setInterval(pollAutonomousState, 5000);
+        }
+
+        function buildStylizedAvatar() {
+            const headGeo = new THREE.SphereGeometry(0.20, 32, 32);
+            headGeo.scale(1, 1.15, 0.95);
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xffe4d6, roughness: 0.35 });
+            const head = new THREE.Mesh(headGeo, skinMat);
+            head.position.set(0, 1.45, 0);
+            avatarGroup.add(head);
+
+            const eyeGeo = new THREE.SphereGeometry(0.035, 16, 16);
+            const eyeMat = new THREE.MeshStandardMaterial({ color: 0x8b5cf6, roughness: 0.1 });
+            
+            eyeLeft = new THREE.Mesh(eyeGeo, eyeMat);
+            eyeLeft.position.set(-0.07, 1.47, 0.17);
+            avatarGroup.add(eyeLeft);
+
+            eyeRight = new THREE.Mesh(eyeGeo, eyeMat);
+            eyeRight.position.set(0.07, 1.47, 0.17);
+            avatarGroup.add(eyeRight);
+
+            const hlGeo = new THREE.SphereGeometry(0.01, 8, 8);
+            const hlMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const hlL = new THREE.Mesh(hlGeo, hlMat);
+            hlL.position.set(-0.065, 1.48, 0.20);
+            avatarGroup.add(hlL);
+            const hlR = new THREE.Mesh(hlGeo, hlMat);
+            hlR.position.set(0.075, 1.48, 0.20);
+            avatarGroup.add(hlR);
+
+            const blushGeo = new THREE.PlaneGeometry(0.06, 0.03);
+            const blushMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.4, side: THREE.DoubleSide });
+            const blushL = new THREE.Mesh(blushGeo, blushMat);
+            blushL.position.set(-0.09, 1.42, 0.18);
+            avatarGroup.add(blushL);
+            const blushR = new THREE.Mesh(blushGeo, blushMat);
+            blushR.position.set(0.09, 1.42, 0.18);
+            avatarGroup.add(blushR);
+
+            const mouthGeo = new THREE.RingGeometry(0.01, 0.025, 16, 1, 0, Math.PI);
+            const mouthMat = new THREE.MeshBasicMaterial({ color: 0xe11d48, side: THREE.DoubleSide });
+            mouth = new THREE.Mesh(mouthGeo, mouthMat);
+            mouth.position.set(0, 1.38, 0.19);
+            mouth.rotation.x = Math.PI;
+            avatarGroup.add(mouth);
+
+            hairGroup = new THREE.Group();
+            const hairMat = new THREE.MeshStandardMaterial({ color: 0x3b0764, roughness: 0.4 });
+            const cap = new THREE.Mesh(new THREE.SphereGeometry(0.22, 32, 32), hairMat);
+            cap.position.set(0, 1.48, -0.02);
+            hairGroup.add(cap);
+
+            const bangGeo = new THREE.ConeGeometry(0.05, 0.18, 16);
+            for (let i = -3; i <= 3; i++) {
+                const bang = new THREE.Mesh(bangGeo, hairMat);
+                bang.position.set(i * 0.035, 1.56, 0.17);
+                bang.rotation.z = i * -0.1;
+                bang.rotation.x = 0.3;
+                hairGroup.add(bang);
+            }
+
+            const tailGeo = new THREE.CylinderGeometry(0.02, 0.06, 0.45, 16);
+            const tailL = new THREE.Mesh(tailGeo, hairMat);
+            tailL.position.set(-0.20, 1.40, -0.05);
+            tailL.rotation.z = 0.4;
+            hairGroup.add(tailL);
+
+            const tailR = new THREE.Mesh(tailGeo, hairMat);
+            tailR.position.set(0.20, 1.40, -0.05);
+            tailR.rotation.z = -0.4;
+            hairGroup.add(tailR);
+
+            avatarGroup.add(hairGroup);
+
+            const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 16), skinMat);
+            neck.position.set(0, 1.28, 0);
+            avatarGroup.add(neck);
+
+            const dress = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.28, 0.55, 32), new THREE.MeshStandardMaterial({ color: 0x8b5cf6, roughness: 0.3 }));
+            dress.position.set(0, 0.95, 0);
+            avatarGroup.add(dress);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = Date.now() * 0.0015;
+
+            if (avatarGroup) {
+                if (activePose === "sitting") {
+                    avatarGroup.position.y = -0.1;
+                    avatarGroup.rotation.x = 0.05;
+                } else if (activePose === "sleepy") {
+                    avatarGroup.rotation.z = 0.1;
+                    if (eyeLeft && eyeRight) { eyeLeft.scale.y = 0.2; eyeRight.scale.y = 0.2; }
+                } else {
+                    avatarGroup.rotation.y = Math.sin(time * 0.8) * 0.12;
+                    avatarGroup.position.y = Math.sin(time * 1.5) * 0.008;
+                }
+
+                if (hairGroup) hairGroup.rotation.z = Math.sin(time * 2.0) * 0.02;
+            }
+
+            if (Math.random() < 0.008 && eyeLeft && eyeRight && activePose !== "sleepy") {
+                eyeLeft.scale.y = 0.1; eyeRight.scale.y = 0.1;
+                setTimeout(() => { if (eyeLeft && eyeRight) { eyeLeft.scale.y = 1.0; eyeRight.scale.y = 1.0; } }, 120);
+            }
+
+            if (renderer && scene && camera) renderer.render(scene, camera);
+        }
+
+        function setExpression(name) {
+            if (!avatarGroup) return;
+            if (name === 'happy' && mouth) mouth.scale.set(1.4, 1.2, 1);
+            else if (name === 'surprised' && mouth) mouth.scale.set(1.8, 1.8, 1);
+            else if (name === 'wink' && eyeLeft) { eyeLeft.scale.y = 0.1; setTimeout(() => eyeLeft.scale.y = 1.0, 500); }
+        }
+
+        function pollAutonomousState() {
+            fetch(serverUrl + '/api/avatar/info/default_card')
+                .then(r => r.json())
+                .then(data => {
+                    if (data && data.activePose) {
+                        activePose = data.activePose;
+                        document.getElementById('statusBadge').innerText = "Autonomous Pose: " + activePose + " • " + data.expression;
+                    }
+                })
+                .catch(() => {});
+        }
+
+        window.onload = initStage;
+        window.onresize = function() {
+            if (camera && renderer) {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            }
+        };
+    </script>
+</body>
+</html>

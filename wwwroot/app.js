@@ -60,7 +60,7 @@ async function sendMessage() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                conversationId: 'default_session',
+                conversationId: 'session_default_card',
                 cardId: 'default_card',
                 message: text,
                 messageUuid: msgUuid
@@ -279,3 +279,34 @@ function escapeHtml(str) {
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];
     });
 }
+
+let lastMsgCount = 0;
+async function syncChatHistory() {
+    try {
+        const resp = await fetch('/api/chat/history/session_default_card');
+        if (!resp.ok) return;
+        const messages = await resp.json();
+        if (messages.length !== lastMsgCount) {
+            lastMsgCount = messages.length;
+            const history = document.getElementById('messageHistory');
+            if (!history) return;
+            history.innerHTML = '';
+            messages.forEach(msg => {
+                const isUser = msg.role === 'user';
+                const div = document.createElement('div');
+                div.className = `msg-bubble ${isUser ? 'user' : 'assistant'}`;
+                let html = `<div class="msg-author">${isUser ? 'You' : 'Riley Jensen'}</div><div class="msg-text">${escapeHtml(msg.content)}</div>`;
+                if (msg.imageUrl) {
+                    html += `<div class="msg-selfie"><img src="${msg.imageUrl}" style="max-width:100%; border-radius:12px; margin-top:8px;" /></div>`;
+                }
+                html += `<div class="msg-time">${new Date(msg.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>`;
+                div.innerHTML = html;
+                history.appendChild(div);
+            });
+            history.scrollTop = history.scrollHeight;
+        }
+    } catch (e) {}
+}
+
+setInterval(syncChatHistory, 3000);
+document.addEventListener('DOMContentLoaded', syncChatHistory);

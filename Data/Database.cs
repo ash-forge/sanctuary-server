@@ -12,9 +12,17 @@ public class Database
 
     public Database()
     {
-        var appData = Path.Combine(AppContext.BaseDirectory, "Data");
+        var appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SanctuaryServer");
         Directory.CreateDirectory(appData);
         _dbPath = Path.Combine(appData, "sanctuary.db");
+
+        // Migrate legacy db from bin directory if present and new persistent db does not exist yet
+        var legacyDbPath = Path.Combine(AppContext.BaseDirectory, "Data", "sanctuary.db");
+        if (!File.Exists(_dbPath) && File.Exists(legacyDbPath))
+        {
+            try { File.Copy(legacyDbPath, _dbPath); } catch { }
+        }
+
         Initialize();
     }
 
