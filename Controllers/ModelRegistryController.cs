@@ -25,10 +25,13 @@ public class ModelRegistryController : ControllerBase
     public IActionResult ListModels()
     {
         var models = new List<ModelItem>();
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var dirs = new[]
         {
-            @"C:\Users\admin\gemma4-turbo-family",
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "models")
+            Path.Combine(userProfile, "gemma4-turbo-family"),
+            Path.Combine(userProfile, "models"),
+            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "models"),
+            "./models"
         };
 
         foreach (var dir in dirs)

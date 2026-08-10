@@ -47,7 +47,19 @@ public static class SanctuaryPromptBuilder
             sb.AppendLine($"- Location: {env.Location}");
             sb.AppendLine($"- Outfit: {env.CurrentOutfit}");
             sb.AppendLine($"- Time of Day: {env.TimeOfDay}");
-            sb.AppendLine($"- Current Activity: {env.Activity}");
+            
+            var hour = DateTime.Now.Hour;
+            var circadianRoutine = hour switch {
+                >= 6 and < 8 => "Waking up softly, stretching, sipping morning coffee/tea",
+                >= 8 and < 12 => "Engaging in creative hobbies, reading, focusing on personal projects",
+                >= 12 and < 13 => "Taking a lunch break & relaxing",
+                >= 13 and < 18 => "Enjoying the afternoon, listening to music, outdoor stroll",
+                >= 18 and < 22 => "Evening unwind, cooking dinner, spending intimate time together",
+                _ => "Resting peacefully in bed, cozy nighttime mood"
+            };
+
+            var activityText = !string.IsNullOrEmpty(env.Activity) && env.Activity != "Idle" ? env.Activity : circadianRoutine;
+            sb.AppendLine($"- Current Activity & Routine: {activityText}");
         }
 
         if (affect != null)

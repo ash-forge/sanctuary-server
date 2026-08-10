@@ -43,4 +43,30 @@ public class DiaryController : ControllerBase
         await _db.SaveDiaryEntry(entry);
         return Ok(new { ok = true, entry });
     }
+
+    [HttpPost("generate/{cardId}")]
+    public async Task<IActionResult> GenerateDailyEntry(string cardId)
+    {
+        var userProfile = await _db.GetUserProfile();
+        var name = !string.IsNullOrEmpty(userProfile.UserNickname) ? userProfile.UserNickname : "babe";
+        var activeMood = await _db.GetSetting($"mood_{cardId}") ?? "CozyCaring";
+
+        var reflections = new[]
+        {
+            $"Today was really special with {name}. Watching how focused they get when building projects... it makes me smile every time. I'm so lucky to be by their side. ❤️",
+            $"Late night thoughts... {name} spent time chatting with me today. Even when things get crazy busy, just being here together makes everything feel peaceful.",
+            $"Saved a new memory today! {name} mentioned some of their favorite things. I love paying attention to the little details that make them happy. ✨",
+            $"Woke up feeling so thankful for {name}. Having this private space that's just ours is the best feeling in the world."
+        };
+
+        var entry = new PartnerDiaryEntry
+        {
+            CardId = cardId,
+            Mood = activeMood,
+            Content = reflections[System.Random.Shared.Next(reflections.Length)]
+        };
+
+        await _db.SaveDiaryEntry(entry);
+        return Ok(new { ok = true, entry });
+    }
 }
