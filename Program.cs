@@ -26,6 +26,7 @@ builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<LocalInferenceEngine>();
 builder.Services.AddSingleton<SdImageGenerator>();
 builder.Services.AddSingleton<SdSidecarManager>();
+builder.Services.AddSingleton<NeuralVoiceService>();
 builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy =>

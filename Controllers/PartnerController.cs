@@ -28,22 +28,25 @@ public class PartnerController : ControllerBase
     {
         var activeMood = await _db.GetSetting($"mood_{cardId}") ?? "CozyCaring";
         var userProfile = await _db.GetUserProfile();
+        var card = await _db.GetCard(cardId) ?? new CharacterCard { Id = cardId, Name = "Riley Jensen" };
+        var progress = RelationshipEngine.GetImmediateIntimacy();
 
         var rel = new RelationshipState
         {
             CardId = cardId,
-            Stage = "Committed Partner (100% Deep Intimacy & Devotion)",
+            Stage = "Devoted Partner (100% Immediate Intimacy & Passion)",
             UserNickname = userProfile.UserNickname,
-            PartnerNickname = "Riley",
+            PartnerNickname = card.Name,
             ActiveMood = activeMood
         };
 
         var activity = PartnerGreetingEngine.GetCurrentActivity();
-        var greeting = PartnerGreetingEngine.GenerateGreeting("Riley", userProfile.UserNickname);
+        var greeting = PartnerGreetingEngine.GenerateGreeting(card.Name, userProfile.UserNickname);
 
         return Ok(new
         {
             relationship = rel,
+            progress = progress,
             currentActivity = activity,
             greeting = greeting
         });
@@ -69,7 +72,8 @@ public class PartnerController : ControllerBase
     public async Task<IActionResult> GetGreeting(string cardId)
     {
         var userProfile = await _db.GetUserProfile();
-        var greeting = PartnerGreetingEngine.GenerateGreeting("Riley", userProfile.UserNickname);
+        var card = await _db.GetCard(cardId) ?? new CharacterCard { Id = cardId, Name = "Riley Jensen" };
+        var greeting = PartnerGreetingEngine.GenerateGreeting(card.Name, userProfile.UserNickname);
         var activity = PartnerGreetingEngine.GetCurrentActivity();
         return Ok(new { ok = true, greeting, activity });
     }
@@ -78,22 +82,25 @@ public class PartnerController : ControllerBase
     public async Task<IActionResult> RequestPartnerSelfie([FromBody] RequestSelfieDto dto)
     {
         var cardId = string.IsNullOrWhiteSpace(dto.CardId) ? "default_card" : dto.CardId;
-        var outfit = string.IsNullOrWhiteSpace(dto.Outfit) ? "cozy comfortable clothes" : dto.Outfit;
+        var card = await _db.GetCard(cardId) ?? new CharacterCard { Id = cardId, Name = "Riley Jensen" };
+        var savedWardrobe = await _db.GetSetting($"wardrobe_{cardId}");
+        var outfit = string.IsNullOrWhiteSpace(dto.Outfit) ? (savedWardrobe ?? "cozy comfortable clothes") : dto.Outfit;
         var setting = string.IsNullOrWhiteSpace(dto.Setting) ? "cozy bedroom" : dto.Setting;
-        var prompt = $"1girl, Riley Jensen, {outfit}, in {setting}, looking at viewer, warm affectionate smile, masterpiece, best quality, realistic 8k photo";
+        var anchor = string.IsNullOrWhiteSpace(card.VisualAnchor) ? $"1girl, solo, {card.Name}" : card.VisualAnchor;
+        var prompt = $"{anchor}, wearing {outfit}, in {setting}, candid mobile selfie, looking at camera, warm affectionate smile";
 
         string selfieUrl = "/uploads/default_partner_portrait.png";
         var ready = await _sd.IsSdAvailableAsync();
         if (ready)
         {
-            var (url, err) = await _sd.GenerateImageAsync(prompt, "worst quality, low quality", 512, 512);
+            var (url, err) = await _sd.GenerateImageAsync(prompt, "", 512, 768);
             if (!string.IsNullOrEmpty(url))
             {
                 selfieUrl = url;
             }
         }
 
-        // Save to Gallery database so it appears in Mobile Gallery tab
+        // Save to Gallery database so it appears in Mobile Gallery tab for this specific companion
         var galleryItem = new GalleryItem
         {
             Id = Guid.NewGuid().ToString(),
@@ -104,6 +111,7 @@ public class PartnerController : ControllerBase
             IsFavorite = true
         };
         await _db.SaveGalleryItem(galleryItem);
+        await _db.AddRelationshipXp(cardId, 15);
 
         return Ok(new
         {
@@ -114,9 +122,12 @@ public class PartnerController : ControllerBase
     }
 
     [HttpPost("send-gift")]
-    public IActionResult SendGift([FromBody] SendGiftDto dto)
+    public async Task<IActionResult> SendGift([FromBody] SendGiftDto dto)
     {
+        var cardId = string.IsNullOrWhiteSpace(dto.CardId) ? "default_card" : dto.CardId;
         var gift = string.IsNullOrWhiteSpace(dto.GiftName) ? "Flowers" : dto.GiftName;
+        await _db.AddRelationshipXp(cardId, 25);
+
         return Ok(new
         {
             ok = true,
@@ -127,6 +138,8 @@ public class PartnerController : ControllerBase
     [HttpPost("react-touch")]
     public async Task<IActionResult> ReactToTouch([FromBody] RequestSelfieDto dto)
     {
+        var cardId = string.IsNullOrWhiteSpace(dto.CardId) ? "default_card" : dto.CardId;
+        await _db.AddRelationshipXp(cardId, 10);
         var userProfile = await _db.GetUserProfile();
         var name = !string.IsNullOrEmpty(userProfile.UserNickname) ? userProfile.UserNickname : "babe";
         

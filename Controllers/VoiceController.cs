@@ -1,35 +1,46 @@
-using System;
-using System.IO;
-using System.Net.Http;
-using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
+using SanctuaryServer.AI;
+using SanctuaryServer.Data;
 
 namespace SanctuaryServer.Controllers;
 
-public record SpeakRequestDto(string Text, string? VoiceName);
+public record TtsRequest(string Text, string? Voice, string? CardId);
 
 [ApiController]
 [Route("api/voice")]
 public class VoiceController : ControllerBase
 {
-    private readonly HttpClient _http = new();
+    private readonly NeuralVoiceService _voice;
+    private readonly Database _db;
 
-    [HttpPost("speak")]
-    public async Task<IActionResult> Speak([FromBody] SpeakRequestDto req)
+    public VoiceController(NeuralVoiceService voice, Database db)
+    {
+        _voice = voice;
+        _db = db;
+    }
+
+    [HttpPost("tts")]
+    public async Task<IActionResult> Synthesize([FromBody] TtsRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.Text)) return BadRequest("Text is required.");
 
-        // Placeholder for Piper / Kokoro ONNX local TTS engine binding
-        // Generates WAV audio bytes and returns audio stream
-        var cleanText = System.Text.RegularExpressions.Regex.Replace(req.Text, @"\*.*?\*", "").Trim();
-        if (string.IsNullOrEmpty(cleanText)) cleanText = req.Text;
-
-        return Ok(new
+        var voiceId = req.Voice;
+        if (string.IsNullOrWhiteSpace(voiceId) && !string.IsNullOrWhiteSpace(req.CardId))
         {
-            ok = true,
-            message = "Voice synthesis endpoint ready.",
-            text = cleanText
-        });
+            var card = await _db.GetCard(req.CardId);
+            if (card != null && !string.IsNullOrWhiteSpace(card.VoiceModel))
+            {
+                voiceId = card.VoiceModel;
+            }
+        }
+
+        var audioUrl = await _voice.SynthesizeSpeechAsync(req.Text, voiceId, req.CardId);
+        if (!string.IsNullOrEmpty(audioUrl))
+        {
+            return Ok(new { ok = true, audioUrl = audioUrl });
+        }
+
+        return StatusCode(500, new { ok = false, error = "Failed to synthesize neural audio." });
     }
 }

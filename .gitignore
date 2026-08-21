@@ -1,0 +1,14 @@
+bin/
+obj/
+*.db
+*.db-shm
+*.db-wal
+wwwroot/uploads/*.png
+wwwroot/uploads/*.jpg
+wwwroot/uploads/*.jpeg
+wwwroot/uploads/*.wav
+wwwroot/uploads/*.mp3
+!wwwroot/uploads/.gitkeep
+.vs/
+.vscode/
+*.user

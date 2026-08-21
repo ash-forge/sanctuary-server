@@ -15,5 +15,9 @@ public class CharacterCard
     public string MesExample { get; set; } = "";
     public string PostHistoryInstructions { get; set; } = "";
     public string AvatarPath { get; set; } = "";
+    public string VisualAnchor { get; set; } = "";
+    public string VoiceModel { get; set; } = "af_heart";
+    public string? LoraModel { get; set; }
+    public float LoraWeight { get; set; } = 0.8f;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

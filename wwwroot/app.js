@@ -1,57 +1,404 @@
-document.querySelectorAll('.nav-item').forEach(btn => {
-    btn.addEventListener('click', () => {
-        document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
-        document.querySelectorAll('.tab-page').forEach(p => p.classList.remove('active'));
-        btn.classList.add('active');
-        const tabId = 'tab-' + btn.getAttribute('data-tab');
-        const page = document.getElementById(tabId);
-        if (page) page.classList.add('active');
+let cards = [];
+let activeCard = null;
+let activeTab = 'chat';
+let momentsSubTab = 'photos';
 
-        if (btn.getAttribute('data-tab') === 'avatar3d' && window.initVrmStage) {
-            setTimeout(() => window.initVrmStage('vrmCanvas'), 100);
-        }
-    });
+document.addEventListener('DOMContentLoaded', async () => {
+    setupNavigation();
+    await loadCards();
+    await loadFantasyMatrix();
+    await checkHealth();
 });
 
-async function checkHealth() {
+function setupNavigation() {
+    document.querySelectorAll('.nav-item').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-page').forEach(p => p.classList.remove('active'));
+            btn.classList.add('active');
+            activeTab = btn.getAttribute('data-tab');
+            const page = document.getElementById('tab-' + activeTab);
+            if (page) page.classList.add('active');
+
+            if (activeTab === 'moments') loadMoments();
+            if (activeTab === 'matrix' && !matrixData) loadFantasyMatrix();
+            if (activeTab === 'loras') loadInstalledLoras();
+        });
+    });
+
+    document.getElementById('sendBtn')?.addEventListener('click', sendMessage);
+    document.getElementById('chatInput')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+        }
+    });
+}
+
+async function loadCards() {
     try {
-        const resp = await fetch('/api/health');
-        const data = await resp.json();
-        alert(`🏛️ Sanctuary Server Status:\n\nStatus: ${data.status}\nAI Engine: ${data.ai_status}\nVersion: ${data.version}`);
+        const resp = await fetch('/api/cards');
+        cards = await resp.json();
+        if (!cards || cards.length === 0) {
+            cards = [{ id: 'default_card', name: 'Riley Jensen', tagline: 'Devoted Virtual Partner', visualAnchor: '1girl, athletic tomboy', voiceModel: 'af_bella' }];
+        }
+        if (!activeCard) activeCard = cards[0];
+
+        renderCompanionPills();
+        renderLoungeCards();
+        updateActiveCompanionHeader();
+        await loadChatHistory();
     } catch (e) {
-        alert('Server unreachable: ' + e.message);
+        console.error('Failed to load cards:', e);
     }
 }
 
-document.getElementById('sendBtn')?.addEventListener('click', sendMessage);
-document.getElementById('chatInput')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        sendMessage();
+function renderCompanionPills() {
+    const container = document.getElementById('companionPillsList');
+    if (!container) return;
+    container.innerHTML = '';
+
+    cards.forEach(c => {
+        const isCurrent = activeCard && activeCard.id === c.id;
+        const div = document.createElement('div');
+        div.className = `companion-pill ${isCurrent ? 'active' : ''}`;
+        div.innerHTML = `
+            <div class="companion-avatar-tiny">${c.name.charAt(0)}</div>
+            <div>
+                <div style="font-weight:600; font-size:13px; color:#fff;">${escapeHtml(c.name)}</div>
+                <div style="font-size:10px; color:#94a3b8;">${escapeHtml(c.tagline || 'Companion')}</div>
+            </div>
+        `;
+        div.onclick = () => selectCompanion(c);
+        container.appendChild(div);
+    });
+}
+
+let currentFilter = 'all';
+
+function getCompanionArchetype(c) {
+    const text = ((c.description || '') + ' ' + (c.visualAnchor || '') + ' ' + (c.name || '')).toLowerCase();
+    if (text.includes('twin') || text.includes('sisters') || text.includes('duo') || text.includes('2girls')) return { key: 'twins', label: '👯‍♀️ Twins & Duos', color: '#f43f5e' };
+    if (text.includes('futa') || text.includes('intersex') || text.includes('herm')) return { key: 'futa', label: '🍆 Futa & Intersex', color: '#a855f7' };
+    if (text.includes('kitsune') || text.includes('fox') || text.includes('cat') || text.includes('neko') || text.includes('kemono') || text.includes('wolf')) return { key: 'kemono', label: '🦊 Kitsune & Neko', color: '#f59e0b' };
+    if (text.includes('succubus') || text.includes('demon') || text.includes('vampire') || text.includes('horns')) return { key: 'demon', label: '🧛‍♀️ Vampire & Demon', color: '#ef4444' };
+    if (text.includes('dragon') || text.includes('monster') || text.includes('scaled') || text.includes('lamia')) return { key: 'dragon', label: '🐉 Dragon & Monster', color: '#f97316' };
+    if (text.includes('elf') || text.includes('mermaid') || text.includes('siren') || text.includes('angel')) return { key: 'mythic', label: '🧝‍♀️ Elf & Siren', color: '#14b8a6' };
+    if (text.includes('alien') || text.includes('android') || text.includes('cyborg') || text.includes('extraterrestrial') || text.includes('gynoid')) return { key: 'scifi', label: '👽 Alien & Sci-Fi', color: '#06b6d4' };
+    if (text.includes('tomboy') || text.includes('mechanic')) return { key: 'human', label: '🔧 Tomboy Partner', color: '#10b981' };
+    if (text.includes('hacker') || text.includes('cyber')) return { key: 'human', label: '💻 Hacker Partner', color: '#6366f1' };
+    return { key: 'human', label: '💖 Virtual Partner', color: '#ec4899' };
+}
+
+function filterLounge(filterKey) {
+    currentFilter = filterKey;
+    document.querySelectorAll('.chip').forEach(ch => ch.classList.remove('active-chip'));
+    const target = document.getElementById('filter-' + filterKey);
+    if (target) target.classList.add('active-chip');
+    renderLoungeCards();
+}
+
+async function createCustomFantasy() {
+    const input = document.getElementById('customFantasyInput');
+    const concept = input.value.trim();
+    if (!concept) return;
+
+    const btn = document.getElementById('btnCreateFantasy');
+    btn.disabled = true;
+    btn.innerText = 'Manifesting Fantasy... ✨';
+
+    try {
+        const resp = await fetch('/api/cards/generate-fantasy', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ concept })
+        });
+        const data = await resp.json();
+        if (data.ok && data.card) {
+            input.value = '';
+            await loadCards();
+            selectCompanion(data.card);
+            document.querySelector('[data-tab="chat"]').click();
+        } else {
+            alert('Generation error: ' + (data.error || 'Failed to create fantasy companion.'));
+        }
+    } catch (e) {
+        alert('Network error: ' + e.message);
+    } finally {
+        btn.disabled = false;
+        btn.innerText = 'Generate Fantasy ✨';
     }
-});
+}
+
+async function handleCardFileUpload(files) {
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    const dropZone = document.getElementById('cardDropZone');
+    if (dropZone) dropZone.innerHTML = `<div style="font-size: 15px; color: #c084fc; font-weight: 700;">✨ Analyzing & Ingesting "${escapeHtml(file.name)}"...</div>`;
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+        const resp = await fetch('/api/cards/upload', {
+            method: 'POST',
+            body: formData
+        });
+        const data = await resp.json();
+        if (data.ok && data.card) {
+            await loadCards();
+            selectCompanion(data.card);
+            document.querySelector('[data-tab="chat"]').click();
+        } else {
+            alert('Import error: ' + (data.error || 'Failed to parse card metadata.'));
+        }
+    } catch (e) {
+        alert('Network error during card upload: ' + e.message);
+    } finally {
+        if (dropZone) {
+            dropZone.innerHTML = `
+                <div style="font-size: 16px; font-weight: 700; margin-bottom: 4px; color: #c084fc;">📥 Drag & Drop Any Character Card (.PNG or .JSON)</div>
+                <div style="font-size: 12px; color: var(--text-muted);">Supports all Tavern V1/V2/V3, Chub, SillyTavern, JanitorAI, & custom archetypes. Click or drop to import instantly.</div>
+                <input type="file" id="cardFileInput" accept=".png,.json,.card" style="display: none;" onchange="handleCardFileUpload(this.files)" />
+            `;
+        }
+    }
+}
+
+function renderLoungeCards() {
+    const grid = document.getElementById('loungeCardsGrid');
+    if (!grid) return;
+    grid.innerHTML = '';
+
+    const filteredCards = cards.filter(c => {
+        if (currentFilter === 'all') return true;
+        const arch = getCompanionArchetype(c);
+        return arch.key === currentFilter;
+    });
+
+    if (filteredCards.length === 0) {
+        grid.innerHTML = `<div style="grid-column: 1/-1; color: var(--text-muted); text-align: center; padding: 30px;">No companions found for this fantasy category. Import one via the Tavern Importer!</div>`;
+        return;
+    }
+
+    filteredCards.forEach(c => {
+        const arch = getCompanionArchetype(c);
+        const cardDiv = document.createElement('div');
+        cardDiv.className = 'card-hero';
+        
+        const avatar = document.createElement('div');
+        avatar.className = 'card-avatar-lg';
+        avatar.textContent = c.name ? c.name.charAt(0) : '💖';
+
+        const topRow = document.createElement('div');
+        topRow.style.cssText = 'display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;';
+        
+        const nameH3 = document.createElement('h3');
+        nameH3.style.cssText = 'font-size:18px; font-weight:700; color:#fff;';
+        nameH3.textContent = c.name;
+
+        const badge = document.createElement('span');
+        badge.style.cssText = `background:rgba(236,72,153,0.2); color:${arch.color}; border:1px solid ${arch.color}66; font-size:10px; font-weight:bold; padding:3px 8px; border-radius:8px;`;
+        badge.textContent = arch.label;
+
+        topRow.appendChild(nameH3);
+        topRow.appendChild(badge);
+
+        const tagP = document.createElement('p');
+        tagP.style.cssText = 'font-size:12px; color:#94a3b8; margin-bottom:12px;';
+        tagP.textContent = c.tagline || 'Virtual Partner';
+
+        const descP = document.createElement('p');
+        descP.style.cssText = 'font-size:13px; color:#cbd5e1; line-height:1.5; margin-bottom:16px;';
+        const descText = (c.description || '').substring(0, 110);
+        descP.textContent = descText + (descText.length >= 110 ? '...' : '');
+
+        const actionsDiv = document.createElement('div');
+        actionsDiv.style.display = 'flex';
+        actionsDiv.style.gap = '10px';
+
+        const chatBtn = document.createElement('button');
+        chatBtn.className = 'btn btn-primary';
+        chatBtn.style.flex = '1';
+        chatBtn.textContent = '💬 Chat Now';
+        chatBtn.onclick = () => startChatWith(c.id);
+
+        actionsDiv.appendChild(chatBtn);
+
+        cardDiv.appendChild(avatar);
+        cardDiv.appendChild(topRow);
+        cardDiv.appendChild(tagP);
+        cardDiv.appendChild(descP);
+        cardDiv.appendChild(actionsDiv);
+
+        grid.appendChild(cardDiv);
+    });
+}
+
+function selectCompanion(c) {
+    activeCard = c;
+    renderCompanionPills();
+    updateActiveCompanionHeader();
+    loadChatHistory();
+}
+
+function startChatWith(cardId) {
+    const found = cards.find(x => x.id === cardId);
+    if (found) {
+        selectCompanion(found);
+        document.querySelector('[data-tab="chat"]').click();
+    }
+}
+
+function updateCompanionAtmosphere(card) {
+    if (!card) return;
+    const arch = getCompanionArchetype(card);
+    const layout = document.querySelector('.app-layout');
+    if (!layout) return;
+
+    const gradients = {
+        twins: 'radial-gradient(circle at 80% 20%, rgba(245, 158, 11, 0.18), transparent 45%), radial-gradient(circle at 20% 80%, rgba(225, 29, 72, 0.15), transparent 45%)',
+        futa: 'radial-gradient(circle at 80% 20%, rgba(168, 85, 247, 0.20), transparent 45%), radial-gradient(circle at 20% 80%, rgba(236, 72, 153, 0.15), transparent 45%)',
+        kemono: 'radial-gradient(circle at 80% 20%, rgba(245, 158, 11, 0.18), transparent 45%), radial-gradient(circle at 20% 80%, rgba(234, 88, 12, 0.14), transparent 45%)',
+        demon: 'radial-gradient(circle at 80% 20%, rgba(239, 68, 68, 0.20), transparent 45%), radial-gradient(circle at 20% 80%, rgba(147, 51, 234, 0.16), transparent 45%)',
+        dragon: 'radial-gradient(circle at 80% 20%, rgba(249, 115, 22, 0.20), transparent 45%), radial-gradient(circle at 20% 80%, rgba(220, 38, 38, 0.16), transparent 45%)',
+        mythic: 'radial-gradient(circle at 80% 20%, rgba(20, 184, 166, 0.18), transparent 45%), radial-gradient(circle at 20% 80%, rgba(99, 102, 241, 0.16), transparent 45%)',
+        scifi: 'radial-gradient(circle at 80% 20%, rgba(6, 182, 212, 0.20), transparent 45%), radial-gradient(circle at 20% 80%, rgba(139, 92, 246, 0.16), transparent 45%)',
+        human: 'radial-gradient(circle at 80% 20%, rgba(236, 72, 153, 0.16), transparent 45%), radial-gradient(circle at 20% 80%, rgba(139, 92, 246, 0.14), transparent 45%)'
+    };
+
+    layout.style.background = gradients[arch.key] || gradients.human;
+}
+
+function updateActiveCompanionHeader() {
+    if (!activeCard) return;
+    const arch = getCompanionArchetype(activeCard);
+    document.getElementById('headerAvatar').innerText = activeCard.name.charAt(0);
+    document.getElementById('headerName').innerText = activeCard.name;
+    document.getElementById('headerStatus').innerHTML = `<span style="color:${arch.color}; font-weight:700;">${arch.label}</span> • 💖 100% Unconstrained Devotion`;
+    updateCompanionAtmosphere(activeCard);
+}
+
+async function loadChatHistory() {
+    if (!activeCard) return;
+    const history = document.getElementById('messageHistory');
+    history.innerHTML = '<div style="color:var(--text-muted); font-size:12px; text-align:center; padding:10px;">Loading private conversation...</div>';
+
+    try {
+        const resp = await fetch(`/api/chat/history/session_${activeCard.id}`);
+        const list = await resp.json();
+        history.innerHTML = '';
+
+        if (!list || list.length === 0) {
+            if (activeCard.firstMsg) {
+                renderAssistantMessage(activeCard.firstMsg, null);
+            } else {
+                renderAssistantMessage(`Hey babe! I'm right here with you. What's on your mind? ❤️`, null);
+            }
+        } else {
+            list.forEach(msg => {
+                if (msg.role === 'user') {
+                    renderUserMessage(msg.content);
+                } else {
+                    renderAssistantMessage(msg.content, msg.imageUrl);
+                }
+            });
+        }
+        history.scrollTop = history.scrollHeight;
+    } catch (e) {
+        history.innerHTML = '<div style="color:var(--text-muted);">Standby. Ready to chat.</div>';
+    }
+}
+
+function formatNarrativeText(text) {
+    if (!text) return '';
+    let clean = text.replace(/\r\n/g, '\n').replace(/\\n/g, '\n').replace(/<pause>/g, '');
+
+    // Escape basic HTML characters (except quotes which we format next)
+    let safe = clean
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    // 1. Format spoken dialogue in quotes FIRST (so inserted HTML attributes aren't matched)
+    safe = safe.replace(/"([^"]+)"/g, '<span class="quote-text">"$1"</span>');
+    safe = safe.replace(/“([^”]+)”/g, '<span class="quote-text">“$1”</span>');
+
+    // 2. Format multi-companion speaker headers **Name**:
+    safe = safe.replace(/\*\*([^*]+)\*\*:/g, '<div class="speaker-tag">👯‍♀️ $1</div>');
+
+    // 3. Format sensory prose & actions in asterisks *action*
+    safe = safe.replace(/\*([^*]+)\*/g, '<span class="action-text">*$1*</span>');
+
+    // 4. Format newlines into distinct paragraphs
+    safe = safe.replace(/\n\n+/g, '<br><br>').replace(/\n/g, '<br>');
+
+    return safe;
+}
+
+function renderUserMessage(text) {
+    const history = document.getElementById('messageHistory');
+    const div = document.createElement('div');
+    div.className = 'msg-bubble user';
+    div.innerHTML = `<div class="msg-header"><span class="msg-author">You</span></div><div class="msg-text">${escapeHtml(text)}</div>`;
+    history.appendChild(div);
+    history.scrollTop = history.scrollHeight;
+}
+
+function renderAssistantMessage(text, imageUrl) {
+    const history = document.getElementById('messageHistory');
+    const div = document.createElement('div');
+    div.className = 'msg-bubble assistant';
+    
+    const header = document.createElement('div');
+    header.className = 'msg-header';
+
+    const authorSpan = document.createElement('span');
+    authorSpan.className = 'msg-author';
+    authorSpan.textContent = activeCard ? activeCard.name : 'Partner';
+
+    const voiceBtn = document.createElement('button');
+    voiceBtn.className = 'msg-voice-btn';
+    voiceBtn.textContent = '▶ Voice Note';
+    voiceBtn.onclick = () => playVoiceText(text);
+
+    header.appendChild(authorSpan);
+    header.appendChild(voiceBtn);
+
+    const bodyDiv = document.createElement('div');
+    bodyDiv.className = 'msg-text';
+    bodyDiv.innerHTML = formatNarrativeText(text);
+
+    div.appendChild(header);
+    div.appendChild(bodyDiv);
+
+    if (imageUrl && imageUrl !== 'null' && imageUrl !== 'undefined' && imageUrl.trim() !== '' && !imageUrl.endsWith('/null')) {
+        const selfieDiv = document.createElement('div');
+        selfieDiv.className = 'msg-selfie';
+        const img = document.createElement('img');
+        img.src = imageUrl;
+        img.onerror = () => selfieDiv.remove();
+        selfieDiv.appendChild(img);
+        div.appendChild(selfieDiv);
+    }
+
+    history.appendChild(div);
+    history.scrollTop = history.scrollHeight;
+}
 
 async function sendMessage() {
     const input = document.getElementById('chatInput');
     const text = input.value.trim();
-    if (!text) return;
+    if (!text || !activeCard) return;
+
+    renderUserMessage(text);
+    input.value = '';
 
     const history = document.getElementById('messageHistory');
-    const msgUuid = 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
-    
-    // Render user message
-    const userDiv = document.createElement('div');
-    userDiv.className = 'msg-bubble user';
-    userDiv.innerHTML = `<div class="msg-author">You</div><div class="msg-text">${escapeHtml(text)}</div><div class="msg-time">Just now</div>`;
-    history.appendChild(userDiv);
-    input.value = '';
-    history.scrollTop = history.scrollHeight;
-
-    // Render typing indicator
     const typingDiv = document.createElement('div');
-    typingDiv.className = 'msg-bubble assistant typing';
+    typingDiv.className = 'msg-bubble assistant';
     typingDiv.id = 'typingIndicator';
-    typingDiv.innerHTML = `<div class="msg-author">Riley Jensen</div><div class="msg-text"><em>thinking...</em></div>`;
+    typingDiv.innerHTML = `<span class="msg-author">${escapeHtml(activeCard.name)}</span><div class="msg-text" style="color:#f472b6;"><em>is typing in rich detail...</em></div>`;
     history.appendChild(typingDiv);
     history.scrollTop = history.scrollHeight;
 
@@ -60,253 +407,533 @@ async function sendMessage() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                conversationId: 'session_default_card',
-                cardId: 'default_card',
-                message: text,
-                messageUuid: msgUuid
+                conversationId: `session_${activeCard.id}`,
+                cardId: activeCard.id,
+                message: text
             })
         });
 
         const data = await resp.json();
         typingDiv.remove();
 
-        const asstDiv = document.createElement('div');
-        asstDiv.className = 'msg-bubble assistant';
-        let contentHtml = `<div class="msg-author">Riley Jensen</div><div class="msg-text">${escapeHtml(data.reply)}</div>`;
-        if (data.selfieUrl) {
-            contentHtml += `<div class="msg-selfie"><img src="${data.selfieUrl}" style="max-width:100%; border-radius:12px; margin-top:8px;" /></div>`;
-        }
-        contentHtml += `<div class="msg-time">Just now</div>`;
-        asstDiv.innerHTML = contentHtml;
-
-        history.appendChild(asstDiv);
-        history.scrollTop = history.scrollHeight;
+        renderAssistantMessage(data.reply, data.selfieUrl);
     } catch (e) {
         typingDiv.remove();
-        alert('Chat error: ' + e.message);
+        alert('Network error: ' + e.message);
     }
 }
 
-async function renderStudioPhoto() {
-    const companionName = document.getElementById('studioCompanion').value;
-    const outfit = document.getElementById('studioOutfit').value;
-    const setting = document.getElementById('studioSetting').value;
-    const pose = document.getElementById('studioPose').value;
+function sendActionChip(chipText) {
+    document.getElementById('chatInput').value = chipText;
+    sendMessage();
+}
 
-    const preview = document.getElementById('studioPreview');
-    const resultImg = document.getElementById('studioResultImg');
-    const statusText = document.getElementById('studioStatusText') || document.createElement('p');
-    statusText.id = 'studioStatusText';
-    statusText.style.color = '#888';
-    statusText.style.marginTop = '8px';
+function playVoiceText(rawText) {
+    const clean = rawText.replace(/\*.*?\*/g, '').replace(/\(.*?\)/g, '').replace(/<pause>/g, '').trim();
+    if (!clean) return;
 
-    preview.style.display = 'block';
-    resultImg.style.display = 'none';
-    statusText.innerHTML = '⏳ <em>Rendering offline 512x512 photo via local Stable Diffusion (takes ~30-45s)...</em>';
-    if (!document.getElementById('studioStatusText')) preview.appendChild(statusText);
-
-    try {
-        const resp = await fetch('/api/studio/render', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ companionName, outfit, setting, pose })
-        });
-        const data = await resp.json();
-        if (data.ok && data.url) {
-            resultImg.src = data.url;
-            resultImg.style.display = 'inline-block';
-            statusText.innerHTML = '✨ <strong>Offline photo render complete!</strong>';
-        } else {
-            statusText.innerHTML = '❌ <span style="color:#ff4444;">Studio render failed: ' + (data.error || 'Unknown error') + '</span>';
-        }
-    } catch (e) {
-        statusText.innerHTML = '❌ <span style="color:#ff4444;">Studio error: ' + e.message + '</span>';
+    if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(clean);
+        utterance.rate = 1.0;
+        utterance.pitch = 1.05;
+        window.speechSynthesis.speak(utterance);
     }
 }
 
-async function saveProfileData() {
-    const payload = {
-        userName: document.getElementById('profName').value,
-        userNickname: document.getElementById('profNickname').value,
-        gender: document.getElementById('profGender').value,
-        loveLanguage: document.getElementById('profLoveLang').value,
-        hobbies: document.getElementById('profHobbies').value,
-        favoriteFoods: document.getElementById('profFoods').value,
-        comfortStyle: document.getElementById('profComfort').value,
-        customNotes: document.getElementById('profNotes').value
-    };
-
-    try {
-        const resp = await fetch('/api/profile', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        const data = await resp.json();
-        if (data.ok) alert('👤 Profile Vault saved successfully!');
-    } catch (e) {
-        alert('Failed to save profile: ' + e.message);
-    }
-}
-
-async function loadPartnerStatus() {
-    try {
-        const resp = await fetch('/api/partner/status/default_card');
-        const data = await resp.json();
-        if (data.greeting) document.getElementById('partnerGreetingText').innerText = data.greeting;
-        if (data.currentActivity) document.getElementById('partnerActivityText').innerText = 'Status: ' + data.currentActivity;
-    } catch (e) {}
-}
-
-async function requestQuickSelfie() {
-    alert('⏳ Requesting instant partner selfie via Stable Diffusion...');
+async function triggerInstantSelfie() {
+    if (!activeCard) return;
     try {
         const resp = await fetch('/api/partner/request-selfie', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ cardId: 'default_card', outfit: 'casual comfortable clothes', setting: 'cozy bedroom' })
+            body: JSON.stringify({
+                cardId: activeCard.id,
+                outfit: 'cozy comfortable clothes',
+                setting: 'cozy bedroom'
+            })
         });
         const data = await resp.json();
-        if (data.ok && data.url) {
-            alert('✨ Partner selfie rendered: ' + data.url);
-        } else {
-            alert('Selfie error: ' + (data.error || 'Failed to render'));
+        if (data.url) {
+            renderAssistantMessage(data.message || "Here's a selfie for you babe! ❤️", data.url);
         }
     } catch (e) {
-        alert('Selfie error: ' + e.message);
+        alert('Selfie request error: ' + e.message);
     }
 }
 
-async function sendVirtualGift(giftName) {
+async function loadMoments() {
+    if (!activeCard) return;
+    const photosContainer = document.getElementById('momentsPhotosView');
+    const diaryContainer = document.getElementById('momentsDiaryView');
+
+    try {
+        const galResp = await fetch(`/api/partner/gallery/${activeCard.id}`);
+        const gallery = await galResp.json();
+        photosContainer.innerHTML = '';
+
+        if (!gallery || gallery.length === 0) {
+            photosContainer.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">No photos generated yet. Request a selfie in chat!</p>';
+        } else {
+            gallery.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'photo-item';
+                div.innerHTML = `
+                    <img src="${item.imageUrl}" alt="${escapeHtml(item.caption)}" />
+                    <p>${escapeHtml(item.caption)}</p>
+                `;
+                photosContainer.appendChild(div);
+            });
+        }
+
+        const diaryResp = await fetch(`/api/partner/diary/${activeCard.id}`);
+        const diary = await diaryResp.json();
+        diaryContainer.innerHTML = '';
+
+        if (!diary || diary.length === 0) {
+            diaryContainer.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">No secret diary entries logged yet.</p>';
+        } else {
+            diary.forEach(entry => {
+                const div = document.createElement('div');
+                div.className = 'card-hero';
+                div.innerHTML = `
+                    <h4 style="color:#f472b6; font-size:14px; margin-bottom:6px;">📖 ${escapeHtml(activeCard.name)}'s Diary</h4>
+                    <p style="font-size:13px; color:#e2e8f0; line-height:1.6;">${escapeHtml(entry.content || entry)}</p>
+                `;
+                diaryContainer.appendChild(div);
+            });
+        }
+    } catch (e) {
+        console.error('Failed to load moments:', e);
+    }
+}
+
+function switchMomentsSubTab(mode) {
+    momentsSubTab = mode;
+    const pBtn = document.getElementById('btnShowPhotos');
+    const dBtn = document.getElementById('btnShowDiary');
+    const pView = document.getElementById('momentsPhotosView');
+    const dView = document.getElementById('momentsDiaryView');
+
+    if (mode === 'photos') {
+        pBtn.className = 'btn btn-primary';
+        dBtn.className = 'btn btn-outline';
+        pView.style.display = 'grid';
+        dView.style.display = 'none';
+    } else {
+        dBtn.className = 'btn btn-primary';
+        pBtn.className = 'btn btn-outline';
+        pView.style.display = 'none';
+        dView.style.display = 'flex';
+    }
+}
+
+async function setMood(mood) {
+    if (!activeCard) return;
+    try {
+        await fetch('/api/partner/mood', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cardId: activeCard.id, mood: mood })
+        });
+        alert(`Switched ${activeCard.name}'s mood to ${mood} ✨`);
+    } catch (e) {
+        alert('Mood error: ' + e.message);
+    }
+}
+
+async function saveWardrobe() {
+    if (!activeCard) return;
+    const input = document.getElementById('wardrobeInput');
+    const val = input.value.trim();
+    if (!val) return;
+
+    try {
+        await fetch('/api/partner/wardrobe/custom', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cardId: activeCard.id, customOutfitText: val })
+        });
+        alert(`Saved active wardrobe: "${val}" 👗`);
+        input.value = '';
+    } catch (e) {
+        alert('Wardrobe error: ' + e.message);
+    }
+}
+
+async function sendGift(giftName) {
+    if (!activeCard) return;
     try {
         const resp = await fetch('/api/partner/send-gift', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ cardId: 'default_card', giftName })
+            body: JSON.stringify({ cardId: activeCard.id, giftName: giftName })
         });
         const data = await resp.json();
-        if (data.ok) alert(data.reply);
+        renderUserMessage(`*Gives ${activeCard.name} ${giftName}*`);
+        renderAssistantMessage(data.reply, null);
+        playVoiceText(data.reply);
+        document.querySelector('[data-tab="chat"]').click();
     } catch (e) {
         alert('Gift error: ' + e.message);
     }
 }
 
-async function saveCustomOutfit() {
-    const text = document.getElementById('customOutfitInput').value.trim();
-    if (!text) return alert('Please enter an outfit description.');
+async function loadBaseModels() {
+    const list = document.getElementById('baseModelsList');
+    const badge = document.getElementById('activeBaseModelBadge');
+    if (!list) return;
 
     try {
-        const resp = await fetch('/api/partner/wardrobe/custom', {
+        const resp = await fetch('/api/sd/models');
+        const data = await resp.json();
+        if (badge) badge.innerText = data.activeModel || 'Active';
+
+        list.innerHTML = '';
+        (data.models || []).forEach(m => {
+            const btn = document.createElement('button');
+            const isActive = m.isActive;
+            btn.className = isActive ? 'btn btn-primary' : 'btn btn-outline';
+            btn.style.cssText = 'padding: 8px 16px; font-size: 13px; display: flex; align-items: center; gap: 8px;';
+            const sizeGb = (m.fileSizeBytes / (1024 * 1024 * 1024)).toFixed(2);
+            btn.innerHTML = `<span>${isActive ? '🟢' : '⚪'} <b>${escapeHtml(m.displayName)}</b></span> <span style="opacity: 0.7; font-size: 11px;">(${m.modelType} • ${sizeGb} GB)</span>`;
+            if (!isActive) {
+                btn.onclick = () => switchBaseModel(m.fileName);
+            }
+            list.appendChild(btn);
+        });
+    } catch (e) {
+        if (list) list.innerHTML = `<div style="color: var(--text-muted); font-size: 12px;">Failed to load base models: ${escapeHtml(e.message)}</div>`;
+    }
+}
+
+async function switchBaseModel(modelFileName) {
+    if (!confirm(`Switch base Stable Diffusion checkpoint to "${modelFileName}"? This will hot-swap sd-server in ~3 seconds.`)) return;
+
+    const badge = document.getElementById('activeBaseModelBadge');
+    if (badge) badge.innerText = '⚡ Hot-swapping model...';
+
+    try {
+        const resp = await fetch('/api/sd/switch-model', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ cardId: 'default_card', customOutfitText: text })
-        });
-        const data = await resp.json();
-        if (data.ok) alert('👗 Active outfit set to: ' + data.customOutfit);
-    } catch (e) {
-        alert('Failed to set outfit: ' + e.message);
-    }
-}
-
-async function fetchDailyFortune() {
-    try {
-        const resp = await fetch('/api/partner/fortune');
-        const data = await resp.json();
-        if (data.ok) {
-            document.getElementById('gameResultBox').style.display = 'block';
-            document.getElementById('gameTitle').innerText = '🔮 Daily Partner Fortune';
-            document.getElementById('gameContent').innerHTML = `<strong>Fortune:</strong> ${data.fortune}<br><br><strong>Lucky Number:</strong> ${data.luckyNumber}<br><strong>Partner Mood:</strong> ${data.todayMood}`;
-        }
-    } catch (e) {
-        alert('Fortune error: ' + e.message);
-    }
-}
-
-async function fetchWouldYouRather() {
-    try {
-        const resp = await fetch('/api/partner/minigames/would-you-rather');
-        const data = await resp.json();
-        if (data.ok && data.question) {
-            document.getElementById('gameResultBox').style.display = 'block';
-            document.getElementById('gameTitle').innerText = '🎮 Would You Rather?';
-            document.getElementById('gameContent').innerHTML = `<strong>Option A:</strong> ${data.question.optionA}<br><strong>Option B:</strong> ${data.question.optionB}`;
-        }
-    } catch (e) {
-        alert('Game error: ' + e.message);
-    }
-}
-
-async function fetchTruthOrDare() {
-    try {
-        const resp = await fetch('/api/partner/minigames/truth-or-dare');
-        const data = await resp.json();
-        if (data.ok && data.prompt) {
-            document.getElementById('gameResultBox').style.display = 'block';
-            document.getElementById('gameTitle').innerText = '😏 Truth or Dare';
-            document.getElementById('gameContent').innerHTML = `<strong>${data.partnerMessage}</strong><br><br>${data.prompt}`;
-        }
-    } catch (e) {
-        alert('Game error: ' + e.message);
-    }
-}
-
-async function uploadVrmModelFile(event) {
-    const file = event.target.files[0];
-    if (!file) return;
-
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('cardId', 'default_card');
-
-    try {
-        const resp = await fetch('/api/avatar/upload', {
-            method: 'POST',
-            body: formData
+            body: JSON.stringify({ modelFileName })
         });
         const data = await resp.json();
         if (data.ok) {
-            alert('💃 3D VRM Model uploaded successfully! Companion avatar will auto-update.');
+            alert(data.message || 'Model switched successfully!');
+            await loadBaseModels();
         } else {
-            alert('Upload failed: ' + (data.error || 'Unknown error'));
+            alert('Switch failed: ' + (data.error || 'Unknown error'));
+            await loadBaseModels();
         }
     } catch (e) {
-        alert('Upload network error: ' + e.message);
+        alert('Network error: ' + e.message);
+        await loadBaseModels();
+    }
+}
+
+async function loadInstalledLoras() {
+    await loadBaseModels();
+
+    const grid = document.getElementById('lorasGrid');
+    if (!grid) return;
+    grid.innerHTML = '<div style="color: var(--text-muted); grid-column: 1/-1; padding: 20px; text-align: center;">Scanning models/lora-models/ ...</div>';
+
+    try {
+        const resp = await fetch('/api/loras');
+        const loras = await resp.json();
+
+        if (!loras || loras.length === 0) {
+            grid.innerHTML = '<div style="color: var(--text-muted); grid-column: 1/-1; padding: 20px; text-align: center;">No LoRAs found in models/lora-models/. Download one above!</div>';
+            return;
+        }
+
+        grid.innerHTML = '';
+        loras.forEach(l => {
+            const card = document.createElement('div');
+            card.className = 'card-hero';
+            card.style.border = '1px solid rgba(236, 72, 153, 0.3)';
+
+            const sizeMb = (l.fileSizeBytes / (1024 * 1024)).toFixed(1);
+
+            card.innerHTML = `
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px;">
+                    <h3 style="font-size: 15px; font-weight: 700; color: #fff;">${escapeHtml(l.name)}</h3>
+                    <span style="font-size: 11px; background: rgba(236, 72, 153, 0.2); color: #f472b6; padding: 2px 8px; border-radius: 8px;">${sizeMb} MB</span>
+                </div>
+                <div style="font-size: 12px; color: #a78bfa; font-weight: 600; margin-bottom: 6px;">🎯 ${escapeHtml(l.targetArchetype)}</div>
+                ${l.suggestedTriggerWords ? `<div style="font-size: 11px; color: var(--text-muted); margin-bottom: 10px; font-family: monospace;">Triggers: ${escapeHtml(l.suggestedTriggerWords)}</div>` : ''}
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
+                    <span style="font-size: 12px; color: var(--text-muted);">Default Weight: <b>${l.defaultWeight}</b></span>
+                    <button class="btn btn-outline" style="padding: 4px 10px; font-size: 11px;" onclick="copyLoraTag('${escapeAttr(l.name)}', ${l.defaultWeight})">Copy Tag 📋</button>
+                </div>
+            `;
+            grid.appendChild(card);
+        });
+    } catch (e) {
+        grid.innerHTML = `<div style="color: #ef4444; grid-column: 1/-1;">Error loading LoRAs: ${escapeHtml(e.message)}</div>`;
+    }
+}
+
+function copyLoraTag(name, weight) {
+    const tag = `<lora:${name}:${weight}>`;
+    navigator.clipboard.writeText(tag);
+    alert(`Copied tag: ${tag} to clipboard! ✨`);
+}
+
+async function downloadNewLora() {
+    const urlInput = document.getElementById('loraDownloadUrl');
+    const nameInput = document.getElementById('loraCustomName');
+    const btn = document.getElementById('btnDownloadLora');
+
+    const url = urlInput.value.trim();
+    const name = nameInput.value.trim();
+    if (!url) {
+        alert('Please enter a valid download URL.');
+        return;
+    }
+
+    btn.disabled = true;
+    btn.innerText = 'Downloading LoRA ⏳...';
+
+    try {
+        const resp = await fetch('/api/loras/download', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url, customName: name })
+        });
+        const data = await resp.json();
+        if (data.ok) {
+            alert('🎉 LoRA downloaded and installed successfully!');
+            urlInput.value = '';
+            nameInput.value = '';
+            await loadInstalledLoras();
+        } else {
+            alert('Download failed: ' + (data.error || 'Unknown error'));
+        }
+    } catch (e) {
+        alert('Network error: ' + e.message);
+    } finally {
+        btn.disabled = false;
+        btn.innerText = 'Download LoRA 🚀';
+    }
+}
+
+async function importCardJson() {
+    const raw = document.getElementById('importJsonText').value.trim();
+    if (!raw) return;
+
+    try {
+        const parsed = JSON.parse(raw);
+        const resp = await fetch('/api/cards/import-json', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(parsed)
+        });
+        const data = await resp.json();
+        if (data.ok && data.card) {
+            alert(`Successfully imported "${data.card.name}" into Sanctuary! ✨`);
+            document.getElementById('importJsonText').value = '';
+            await loadCards();
+            document.querySelector('[data-tab="lounge"]').click();
+        } else {
+            alert('Import failed: ' + (data.error || 'Invalid format'));
+        }
+    } catch (e) {
+        alert('JSON error: ' + e.message);
+    }
+}
+
+async function checkHealth() {
+    try {
+        const resp = await fetch('/api/health');
+        const data = await resp.json();
+        const box = document.getElementById('statusBox');
+        if (box) {
+            box.innerHTML = `
+                <p><strong>Status:</strong> ${data.status}</p>
+                <p><strong>App:</strong> ${data.app}</p>
+                <p><strong>AI Engine:</strong> <span style="color:#10b981;">${data.ai_status}</span></p>
+                <p><strong>Version:</strong> ${data.version}</p>
+                <p><strong>Timestamp:</strong> ${data.timestamp}</p>
+            `;
+        }
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+let matrixData = null;
+let selectedSpecies = 'futa';
+let selectedBodyType = 'petite';
+let selectedDynamic = 'flustered_tsundere';
+let selectedScenario = 'caught_roommate';
+let selectedWardrobe = 'oversized_hoodie_bottomless';
+
+async function loadFantasyMatrix() {
+    try {
+        const resp = await fetch('/api/fantasy-matrix');
+        matrixData = await resp.json();
+        renderMatrixChips();
+    } catch (e) {
+        console.error('Failed to load fantasy matrix:', e);
+    }
+}
+
+function renderMatrixChips() {
+    if (!matrixData) return;
+
+    // 1. Species
+    const spContainer = document.getElementById('matrixSpeciesChips');
+    if (spContainer) {
+        spContainer.innerHTML = '';
+        matrixData.species.forEach(sp => {
+            const div = document.createElement('div');
+            div.className = `chip ${sp.id === selectedSpecies ? 'active-chip' : ''}`;
+            div.innerHTML = `${sp.icon} ${escapeHtml(sp.name)}`;
+            div.onclick = () => { selectedSpecies = sp.id; renderMatrixChips(); };
+            spContainer.appendChild(div);
+        });
+    }
+
+    // 2. Body Types
+    const bodyContainer = document.getElementById('matrixBodyChips');
+    if (bodyContainer) {
+        bodyContainer.innerHTML = '';
+        matrixData.bodyTypes.forEach(bt => {
+            const div = document.createElement('div');
+            div.className = `chip ${bt.id === selectedBodyType ? 'active-chip' : ''}`;
+            div.innerHTML = `✨ ${escapeHtml(bt.name)}`;
+            div.onclick = () => { selectedBodyType = bt.id; renderMatrixChips(); };
+            bodyContainer.appendChild(div);
+        });
+    }
+
+    // 3. Dynamics
+    const dynContainer = document.getElementById('matrixDynamicChips');
+    if (dynContainer) {
+        dynContainer.innerHTML = '';
+        matrixData.dynamics.forEach(dyn => {
+            const div = document.createElement('div');
+            div.className = `chip ${dyn.id === selectedDynamic ? 'active-chip' : ''}`;
+            div.innerHTML = `💖 ${escapeHtml(dyn.name)}`;
+            div.onclick = () => { selectedDynamic = dyn.id; renderMatrixChips(); };
+            dynContainer.appendChild(div);
+        });
+    }
+
+    // 4. Scenarios
+    const scenContainer = document.getElementById('matrixScenarioChips');
+    if (scenContainer) {
+        scenContainer.innerHTML = '';
+        matrixData.scenarios.forEach(sc => {
+            const div = document.createElement('div');
+            div.className = `chip ${sc.id === selectedScenario ? 'active-chip' : ''}`;
+            div.innerHTML = `🎬 ${escapeHtml(sc.title)} (${escapeHtml(sc.category)})`;
+            div.onclick = () => { selectedScenario = sc.id; renderMatrixChips(); };
+            scenContainer.appendChild(div);
+        });
+    }
+
+    // 5. Wardrobes
+    const wardContainer = document.getElementById('matrixWardrobeChips');
+    if (wardContainer) {
+        wardContainer.innerHTML = '';
+        matrixData.wardrobes.forEach(wd => {
+            const div = document.createElement('div');
+            div.className = `chip ${wd.id === selectedWardrobe ? 'active-chip' : ''}`;
+            div.innerHTML = `👗 ${escapeHtml(wd.name)}`;
+            div.onclick = () => { selectedWardrobe = wd.id; renderMatrixChips(); };
+            wardContainer.appendChild(div);
+        });
+    }
+}
+
+async function buildFantasyFromMatrix() {
+    const customName = document.getElementById('matrixCustomName')?.value.trim() || '';
+    try {
+        const resp = await fetch('/api/fantasy-matrix/build', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                speciesId: selectedSpecies,
+                bodyTypeId: selectedBodyType,
+                scenarioId: selectedScenario,
+                dynamicId: selectedDynamic,
+                wardrobeId: selectedWardrobe,
+                customName: customName
+            })
+        });
+        const data = await resp.json();
+        if (data.ok && data.card) {
+            await loadCards();
+            selectCompanion(data.card);
+            document.querySelector('[data-tab="chat"]').click();
+        } else {
+            alert('Error building fantasy: ' + (data.error || 'Unknown error'));
+        }
+    } catch (e) {
+        alert('Network error: ' + e.message);
+    }
+}
+
+async function randomizeFantasyMatrix() {
+    try {
+        const resp = await fetch('/api/fantasy-matrix/randomize', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+        });
+        const data = await resp.json();
+        if (data.ok && data.card) {
+            await loadCards();
+            selectCompanion(data.card);
+            document.querySelector('[data-tab="chat"]').click();
+        }
+    } catch (e) {
+        alert('Randomize error: ' + e.message);
     }
 }
 
 function escapeHtml(str) {
-    return str.replace(/[&<>"']/g, function(m) {
-        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];
-    });
+    if (!str) return '';
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-let lastMsgCount = 0;
-async function syncChatHistory() {
-    try {
-        const resp = await fetch('/api/chat/history/session_default_card');
-        if (!resp.ok) return;
-        const messages = await resp.json();
-        if (messages.length !== lastMsgCount) {
-            lastMsgCount = messages.length;
-            const history = document.getElementById('messageHistory');
-            if (!history) return;
-            history.innerHTML = '';
-            messages.forEach(msg => {
-                const isUser = msg.role === 'user';
-                const div = document.createElement('div');
-                div.className = `msg-bubble ${isUser ? 'user' : 'assistant'}`;
-                let html = `<div class="msg-author">${isUser ? 'You' : 'Riley Jensen'}</div><div class="msg-text">${escapeHtml(msg.content)}</div>`;
-                if (msg.imageUrl) {
-                    html += `<div class="msg-selfie"><img src="${msg.imageUrl}" style="max-width:100%; border-radius:12px; margin-top:8px;" /></div>`;
-                }
-                html += `<div class="msg-time">${new Date(msg.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>`;
-                div.innerHTML = html;
-                history.appendChild(div);
+function escapeAttr(str) {
+    if (!str) return '';
+    return str.replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/\n/g, ' ');
+}
+
+// Setup universal drag and drop for Tavern / Chub cards
+document.addEventListener('DOMContentLoaded', () => {
+    const dropZone = document.getElementById('cardDropZone');
+    if (dropZone) {
+        ['dragenter', 'dragover'].forEach(evt => {
+            dropZone.addEventListener(evt, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.style.borderColor = 'var(--secondary)';
+                dropZone.style.background = 'rgba(236, 72, 153, 0.15)';
             });
-            history.scrollTop = history.scrollHeight;
-        }
-    } catch (e) {}
-}
+        });
 
-setInterval(syncChatHistory, 3000);
-document.addEventListener('DOMContentLoaded', syncChatHistory);
+        ['dragleave', 'drop'].forEach(evt => {
+            dropZone.addEventListener(evt, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.style.borderColor = 'rgba(139, 92, 246, 0.4)';
+                dropZone.style.background = 'rgba(139, 92, 246, 0.05)';
+            });
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            if (files && files.length > 0) {
+                handleCardFileUpload(files);
+            }
+        });
+    }
+});
+

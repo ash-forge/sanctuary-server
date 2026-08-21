@@ -12,11 +12,13 @@ public class ApiController : ControllerBase
 {
     private readonly Database _db;
     private readonly LocalInferenceEngine _ai;
+    private readonly SdSidecarManager _sd;
 
-    public ApiController(Database db, LocalInferenceEngine ai)
+    public ApiController(Database db, LocalInferenceEngine ai, SdSidecarManager sd)
     {
         _db = db;
         _ai = ai;
+        _sd = sd;
     }
 
     [HttpGet("health")]
@@ -68,6 +70,13 @@ public class ApiController : ControllerBase
         if (file.FileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
         {
             card = Cards.CardParser.ParsePng(bytes);
+
+            // Save the PNG image as the character avatar
+            var avatarDir = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "wwwroot", "avatars");
+            System.IO.Directory.CreateDirectory(avatarDir);
+            var avatarFile = System.IO.Path.Combine(avatarDir, $"{card.Id}.png");
+            await System.IO.File.WriteAllBytesAsync(avatarFile, bytes);
+            card.AvatarPath = $"/avatars/{card.Id}.png";
         }
         else
         {
@@ -77,5 +86,74 @@ public class ApiController : ControllerBase
 
         await _db.SaveCard(card);
         return Ok(new { ok = true, card });
+    }
+
+    [HttpPost("cards/import-json")]
+    public async Task<IActionResult> ImportCardJson([FromBody] System.Text.Json.JsonElement payload)
+    {
+        var rawJson = payload.GetRawText();
+        var card = await TavernImportEngine.ImportFromJsonAsync(rawJson, _db);
+        if (card != null)
+        {
+            return Ok(new { ok = true, card });
+        }
+        return BadRequest(new { ok = false, error = "Failed to parse character card JSON." });
+    }
+
+    public record GenerateFantasyRequestDto(string Concept);
+
+    [HttpPost("cards/generate-fantasy")]
+    public async Task<IActionResult> GenerateFantasy([FromBody] GenerateFantasyRequestDto req)
+    {
+        if (string.IsNullOrWhiteSpace(req.Concept)) return BadRequest(new { ok = false, error = "Concept is required." });
+        var generator = new FantasyCompanionGenerator(_ai, _db);
+        var card = await generator.GenerateFantasyCardAsync(req.Concept);
+        return Ok(new { ok = true, card });
+    }
+
+    [HttpGet("loras")]
+    public IActionResult GetInstalledLoras()
+    {
+        var loras = LoraRegistry.GetInstalledLoras();
+        return Ok(loras);
+    }
+
+    public record DownloadLoraRequestDto(string Url, string? CustomName = null);
+
+    [HttpPost("loras/download")]
+    public async Task<IActionResult> DownloadLora([FromBody] DownloadLoraRequestDto req)
+    {
+        if (string.IsNullOrWhiteSpace(req.Url)) return BadRequest(new { ok = false, error = "URL is required." });
+        var (success, path, error) = await ModelDownloaderEngine.DownloadLoraAsync(req.Url, req.CustomName);
+        if (success)
+        {
+            return Ok(new { ok = true, message = "LoRA downloaded successfully!", path });
+        }
+        return StatusCode(500, new { ok = false, error });
+    }
+
+    [HttpGet("sd/models")]
+    public IActionResult GetSdModels()
+    {
+        var models = _sd.GetAvailableBaseModels();
+        return Ok(new
+        {
+            activeModel = _sd.ActiveModelFileName,
+            models
+        });
+    }
+
+    public record SwitchSdModelRequestDto(string ModelFileName);
+
+    [HttpPost("sd/switch-model")]
+    public async Task<IActionResult> SwitchSdModel([FromBody] SwitchSdModelRequestDto req)
+    {
+        if (string.IsNullOrWhiteSpace(req.ModelFileName)) return BadRequest(new { ok = false, error = "Model file name is required." });
+        var success = await _sd.SwitchBaseModelAsync(req.ModelFileName);
+        if (success)
+        {
+            return Ok(new { ok = true, activeModel = _sd.ActiveModelFileName, message = $"Successfully switched base diffusion model to {req.ModelFileName}!" });
+        }
+        return StatusCode(500, new { ok = false, error = $"Failed to hot-swap to model {req.ModelFileName}." });
     }
 }

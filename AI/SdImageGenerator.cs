@@ -10,7 +10,7 @@ namespace SanctuaryServer.AI;
 
 public class SdImageGenerator
 {
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(180) };
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(600) };
     private readonly IWebHostEnvironment _env;
 
     public int SdPort { get; } = 7860;
@@ -31,14 +31,19 @@ public class SdImageGenerator
         catch { return false; }
     }
 
-    public async Task<(string? url, string? error)> GenerateImageAsync(string prompt, string negativePrompt = "", int width = 512, int height = 512)
+    public async Task<(string? url, string? error)> GenerateImageAsync(string prompt, string negativePrompt = "", int width = 512, int height = 768)
     {
         var url = $"http://127.0.0.1:{SdPort}/sdapi/v1/txt2img";
+        var positiveEnhancers = "raw photo, 8k uhd, dslr, high quality, film grain, Fujifilm XT3, candid selfie, natural lighting, realistic skin texture, soft shadows, sharp focus, masterpiece";
+        var defaultNegatives = "(deformed, distorted, disfigured:1.3), poorly drawn, bad anatomy, wrong anatomy, extra limb, missing limb, floating limbs, (mutated hands and fingers:1.4), disconnected limbs, mutation, mutated, ugly, disgusting, blurry, amputation, watermark, signature, text, cartoon, 3d, cgi, render, illustration";
+
+        var enrichedPrompt = LoraRegistry.AutoInjectLoras(prompt);
+
         var payload = new
         {
-            prompt = prompt + ", masterpiece, best quality, highly detailed, realistic 8k photo",
-            negative_prompt = string.IsNullOrEmpty(negativePrompt) ? "worst quality, low quality, distorted, bad anatomy, deformed" : negativePrompt,
-            steps = 4,
+            prompt = $"{enrichedPrompt}, {positiveEnhancers}",
+            negative_prompt = string.IsNullOrEmpty(negativePrompt) ? defaultNegatives : $"{negativePrompt}, {defaultNegatives}",
+            steps = 6,
             width,
             height,
             cfg_scale = 2.0

@@ -12,7 +12,7 @@ namespace SanctuaryServer.AI;
 public class LocalInferenceEngine
 {
     private Process? _llamaProcess;
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(90) };
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(300) };
     public int Port { get; } = 11438;
     public int FallbackPort { get; } = 11436;
 
@@ -36,7 +36,7 @@ public class LocalInferenceEngine
         var psi = new ProcessStartInfo
         {
             FileName = llamaExe,
-            Arguments = $"--model \"{modelPath}\" --port {Port} --host 127.0.0.1 --threads 8 -c 4096 -ngl 99",
+            Arguments = $"--model \"{modelPath}\" --port {Port} --host 127.0.0.1 --threads 10 -c 4096 -ngl 99",
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
@@ -82,13 +82,13 @@ public class LocalInferenceEngine
         return false;
     }
 
-    public async Task<string> GenerateResponseAsync(string systemPrompt, string userPrompt)
+    public async Task<string> GenerateResponseAsync(string systemPrompt, string userPrompt, List<Models.ChatMessageRecord>? history = null)
     {
         // 1. Wait for server readiness if currently starting up
         if (!await IsHealthyAsync(Port) && !await IsHealthyAsync(FallbackPort))
         {
             Console.WriteLine("[sanctuary-ai] Waiting for local LLM server endpoint to become healthy...");
-            await WaitForHealthyEndpointAsync(8);
+            await WaitForHealthyEndpointAsync(6);
         }
 
         // 2. Try primary port (11438), then fallback port (11436)
@@ -100,41 +100,31 @@ public class LocalInferenceEngine
 
             try
             {
-                var url = $"http://127.0.0.1:{p}/v1/chat/completions";
-                var payload = new
+                // Primary: Fast native /completion endpoint with ChatML/Gemma formatting
+                var compUrl = $"http://127.0.0.1:{p}/completion";
+                var promptSb = new StringBuilder();
+                promptSb.Append($"<start_of_turn>system\n{systemPrompt}<end_of_turn>\n");
+                if (history != null && history.Count > 0)
                 {
-                    model = "sanctuary-model",
-                    messages = new[]
+                    foreach (var h in history)
                     {
-                        new { role = "system", content = systemPrompt },
-                        new { role = "user", content = userPrompt }
-                    },
-                    temperature = 0.7,
-                    max_tokens = 400
-                };
-
-                var json = JsonSerializer.Serialize(payload);
-                using var content = new StringContent(json, Encoding.UTF8, "application/json");
-                using var resp = await _http.PostAsync(url, content);
-                if (resp.IsSuccessStatusCode)
-                {
-                    var resStr = await resp.Content.ReadAsStringAsync();
-                    using var doc = JsonDocument.Parse(resStr);
-                    var reply = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
-                    if (!string.IsNullOrWhiteSpace(reply))
-                    {
-                        return CleanSanctuaryReply(reply);
+                        var tag = h.Role == "assistant" ? "model" : "user";
+                        promptSb.Append($"<start_of_turn>{tag}\n{h.Content}<end_of_turn>\n");
                     }
                 }
+                promptSb.Append($"<start_of_turn>user\n{userPrompt}<end_of_turn>\n<start_of_turn>model\n");
 
-                // Fallback to raw /completion endpoint for custom Gemma format
-                var compUrl = $"http://127.0.0.1:{p}/completion";
                 var compPayload = new
                 {
-                    prompt = $"<start_of_turn>system\n{systemPrompt}<end_of_turn>\n<start_of_turn>user\n{userPrompt}<end_of_turn>\n<start_of_turn>model\n",
-                    n_predict = 400,
-                    temperature = 0.7,
-                    stop = new[] { "<end_of_turn>", "<eos>", "<start_of_turn>" }
+                    prompt = promptSb.ToString(),
+                    n_predict = -1, // Unlimited token generation (generates naturally until EOS)
+                    temperature = 0.85,
+                    top_p = 0.95,
+                    min_p = 0.05,
+                    presence_penalty = 0.25,
+                    frequency_penalty = 0.20,
+                    repeat_penalty = 1.12,
+                    stop = new[] { "<end_of_turn>", "<eos>", "<start_of_turn>", "<|im_end|>", "User:", "Human:" }
                 };
 
                 var compJson = JsonSerializer.Serialize(compPayload);
@@ -156,13 +146,11 @@ public class LocalInferenceEngine
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[sanctuary-ai] Local inference attempt on port {p} failed: {ex.Message}");
+                Console.Error.WriteLine($"[sanctuary-ai] Error querying llama-server on port {p}: {ex.Message}");
             }
         }
 
-        // 3. Resilient Fallback (Prevents Kestrel HTTP 500 crash)
-        Console.WriteLine("[sanctuary-ai] Standby mode: returning local sovereign fallback response.");
-        return "I'm right here with you, John. My local neural brain is warming up on the Deep Horizon node.";
+        return "I'm right here with you. (Offline standby)";
     }
 
     private static string CleanSanctuaryReply(string text)
@@ -178,7 +166,23 @@ public class LocalInferenceEngine
             var idx = result.IndexOf("<channel|>");
             if (idx >= 0) result = result.Substring(idx + 10);
         }
-        return result.Trim();
+        result = result.Trim();
+
+        // Safety: If the generation was cut off mid-sentence, trim back to the last complete sentence/action
+        if (!string.IsNullOrWhiteSpace(result))
+        {
+            var lastPunct = result.LastIndexOfAny(new[] { '.', '!', '?', '"', '*', '”', '…', ')' });
+            if (lastPunct > 0 && lastPunct < result.Length - 1)
+            {
+                var trailing = result.Substring(lastPunct + 1).Trim();
+                if (!trailing.EndsWith('.') && !trailing.EndsWith('!') && !trailing.EndsWith('?'))
+                {
+                    result = result.Substring(0, lastPunct + 1).Trim();
+                }
+            }
+        }
+
+        return result;
     }
 
     private string? FindLlamaExe()
@@ -212,11 +216,24 @@ public class LocalInferenceEngine
             "."
         };
 
+        var priorityModels = new[]
+        {
+            "haven-chat-v4.0.gguf",
+            "haven-chat-v3.0.3.gguf",
+            "haven-chat-v3.0.gguf",
+            "universal-gemma-v4.0.gguf"
+        };
+
         foreach (var dir in searchDirs)
         {
             if (!Directory.Exists(dir)) continue;
-            var target = Path.Combine(dir, "haven-chat-v3.0.3.gguf");
-            if (File.Exists(target)) return target;
+
+            foreach (var pri in priorityModels)
+            {
+                var target = Path.Combine(dir, pri);
+                if (File.Exists(target)) return target;
+            }
+
             var files = Directory.GetFiles(dir, "*.gguf");
             if (files.Length > 0) return files[0];
         }

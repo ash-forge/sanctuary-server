@@ -33,7 +33,31 @@ public class ChatController : ControllerBase
     public async Task<IActionResult> GetHistory(string conversationId)
     {
         var msgs = await _db.GetMessages(conversationId);
+        if (msgs.Count == 0 && conversationId.StartsWith("session_"))
+        {
+            var cardId = conversationId.Substring("session_".Length);
+            var card = await _db.GetCard(cardId);
+            if (card != null && !string.IsNullOrWhiteSpace(card.FirstMsg))
+            {
+                await _db.AddMessage(conversationId, "assistant", card.FirstMsg, null, cardId);
+                msgs = await _db.GetMessages(conversationId);
+            }
+        }
         return Ok(msgs);
+    }
+
+    [HttpPost("reset-all")]
+    public async Task<IActionResult> ResetAll()
+    {
+        await _db.ResetAllChats();
+        return Ok(new { ok = true, message = "All conversations have been reset to their initial prompts." });
+    }
+
+    [HttpPost("reset/{cardId}")]
+    public async Task<IActionResult> ResetCard(string cardId)
+    {
+        await _db.ResetChat(cardId);
+        return Ok(new { ok = true, message = $"Conversation for {cardId} has been reset to its initial prompt." });
     }
 
     [HttpPost("send")]
@@ -41,20 +65,32 @@ public class ChatController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(req.Message)) return BadRequest("Message is required.");
 
-        var convId = string.IsNullOrWhiteSpace(req.ConversationId) ? "default_session" : req.ConversationId;
         var cardId = string.IsNullOrWhiteSpace(req.CardId) ? "default_card" : req.CardId;
+        var convId = string.IsNullOrWhiteSpace(req.ConversationId) ? $"session_{cardId}" : req.ConversationId;
+
+        // Fetch recent conversation history prior to new message for LLM context
+        var recentHistory = await _db.GetChatMessages(convId, 10);
+        if (recentHistory.Count == 0)
+        {
+            var existingCard = await _db.GetCard(cardId);
+            if (existingCard != null && !string.IsNullOrWhiteSpace(existingCard.FirstMsg))
+            {
+                await _db.AddMessage(convId, "assistant", existingCard.FirstMsg, null, cardId);
+                recentHistory = await _db.GetChatMessages(convId, 10);
+            }
+        }
 
         // 1. Save user message
-        await _db.AddMessage(convId, "user", req.Message, req.MessageUuid);
+        await _db.AddMessage(convId, "user", req.Message, req.MessageUuid, cardId);
 
         // Extract and save long-term memory facts automatically
         var memoryEngine = new PartnerMemoryEngine(_db);
         await memoryEngine.ExtractAndSaveMemories(cardId, req.Message);
 
         // 2. Fetch card or fallback
-        var cards = await _db.GetCards();
-        var card = cards.Find(c => c.Id == cardId) ?? new CharacterCard
+        var card = await _db.GetCard(cardId) ?? new CharacterCard
         {
+            Id = cardId,
             Name = "Riley Jensen",
             Description = "A loving tomboy roomie who is fiercely practical, warm, and loyal.",
             SystemPrompt = "Speak in natural, casual everyday conversational language. Speak smoothly as a real person. NEVER use robotic or technical jargon."
@@ -76,8 +112,8 @@ public class ChatController : ControllerBase
             systemPrompt += LorebookEngine.FormatLoreInjection(triggeredLore);
         }
 
-        // 4. Generate AI response
-        var reply = await _ai.GenerateResponseAsync(systemPrompt, req.Message);
+        // 5. Generate AI response with multi-turn conversation context
+        var reply = await _ai.GenerateResponseAsync(systemPrompt, req.Message, recentHistory);
         if (string.IsNullOrWhiteSpace(reply))
         {
             reply = "I'm right here with you. (Offline standby)";
@@ -86,18 +122,15 @@ public class ChatController : ControllerBase
         // Clean selfie tags from assistant reply text
         var cleanReply = SmartSelfieEngine.StripSelfieTags(reply);
 
-        // 5. Save assistant reply
-        var asstUuid = !string.IsNullOrEmpty(req.MessageUuid) ? $"asst_{req.MessageUuid}" : null;
-        await _db.AddMessage(convId, "assistant", cleanReply, asstUuid);
-
-        // 6. Check for auto selfie trigger
+        // 6. Check for selfie trigger ONLY when user explicitly asks or explicit [SELFIE] tag
         string? triggerSelfieUrl = null;
-        if (SmartSelfieEngine.ShouldAutoTriggerSelfie(reply) || SmartSelfieEngine.ShouldAutoTriggerSelfie(req.Message))
+        if (SmartSelfieEngine.ShouldAutoTriggerSelfie(req.Message) || reply.Contains("[SELFIE", StringComparison.OrdinalIgnoreCase))
         {
             var sdAvailable = await _sd.IsSdAvailableAsync();
             if (sdAvailable)
             {
-                var selfiePrompt = SmartSelfieEngine.ExtractSelfiePrompt(reply, card.Name, card.Description);
+                var wardrobe = await _db.GetSetting($"wardrobe_{cardId}") ?? "casual comfortable clothes";
+                var selfiePrompt = await SmartSelfieEngine.GenerateContextualSelfiePromptAsync(reply, req.Message, card.VisualAnchor, wardrobe, card.Name);
                 var (selfieUrl, _) = await _sd.GenerateImageAsync(selfiePrompt);
                 triggerSelfieUrl = selfieUrl;
 
@@ -115,6 +148,11 @@ public class ChatController : ControllerBase
                 }
             }
         }
+
+        // 7. Save assistant reply with attached character-isolated image
+        var asstUuid = !string.IsNullOrEmpty(req.MessageUuid) ? $"asst_{req.MessageUuid}" : null;
+        await _db.AddMessage(convId, "assistant", cleanReply, asstUuid, cardId, triggerSelfieUrl);
+        await _db.AddRelationshipXp(cardId, 5);
 
         return Ok(new
         {

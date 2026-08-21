@@ -3,13 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Project Sanctuary — Private Companion</title>
+    <title>Project Sanctuary — Sovereign Companion Platform</title>
     <link rel="stylesheet" href="style.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="vrm-viewer.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
 <body>
     <div class="app-layout">
@@ -19,7 +17,7 @@
                 <div class="brand-icon">🏛️</div>
                 <div class="brand-text">
                     <h1>Sanctuary</h1>
-                    <span class="badge">100% Offline</span>
+                    <span class="badge">100% Sovereign Offline</span>
                 </div>
             </div>
 
@@ -27,247 +25,276 @@
                 <button class="nav-item active" data-tab="chat">
                     <span class="nav-icon">💬</span> Private Chat
                 </button>
-                <button class="nav-item" data-tab="profile">
-                    <span class="nav-icon">👤</span> My Profile
+                <button class="nav-item" data-tab="lounge">
+                    <span class="nav-icon">✨</span> Explore Lounge
+                </button>
+                <button class="nav-item" data-tab="matrix">
+                    <span class="nav-icon">🎭</span> Fantasy Matrix
+                </button>
+                <button class="nav-item" data-tab="moments">
+                    <span class="nav-icon">📸</span> Moments & Diary
                 </button>
                 <button class="nav-item" data-tab="partner">
-                    <span class="nav-icon">💕</span> Virtual Partner
+                    <span class="nav-icon">💖</span> Partner & Wardrobe
                 </button>
-                <button class="nav-item" data-tab="games">
-                    <span class="nav-icon">🔮</span> Fun & Games
-                </button>
-                <button class="nav-item" data-tab="avatar3d">
-                    <span class="nav-icon">💃</span> 3D Avatar
-                </button>
-                <button class="nav-item" data-tab="studio">
-                    <span class="nav-icon">🎨</span> Visual Studio
+                <button class="nav-item" data-tab="loras">
+                    <span class="nav-icon">🎨</span> LoRA & SD Studio
                 </button>
                 <button class="nav-item" data-tab="cards">
-                    <span class="nav-icon">🎴</span> Characters
-                </button>
-                <button class="nav-item" data-tab="vault">
-                    <span class="nav-icon">🔐</span> Memory Vault
+                    <span class="nav-icon">🎴</span> Tavern Importer
                 </button>
                 <button class="nav-item" data-tab="settings">
-                    <span class="nav-icon">⚙️</span> System Settings
+                    <span class="nav-icon">⚙️</span> System Status
                 </button>
             </nav>
 
-            <div class="server-status">
-                <div class="status-indicator online"></div>
-                <div class="status-info">
-                    <span class="status-title">Offline Core</span>
-                    <span class="status-sub">127.0.0.1:5200</span>
+            <div class="companion-selector">
+                <h3>Select Companion</h3>
+                <div id="companionPillsList">
+                    <!-- Populated by JS -->
                 </div>
             </div>
         </aside>
 
         <!-- Main Content Area -->
         <main class="main-content">
-            <!-- Header -->
+            <!-- Top Bar -->
             <header class="top-bar">
                 <div class="active-companion-info">
-                    <div class="companion-avatar-sm">💃</div>
+                    <div class="companion-avatar-sm" id="headerAvatar">💃</div>
                     <div>
-                        <h2>Riley 'Rile' Jensen</h2>
-                        <span class="companion-status">Private & Uncensored</span>
+                        <h2 id="headerName">Riley Jensen</h2>
+                        <span class="companion-status" id="headerStatus">💖 100% Unconstrained Devotion</span>
                     </div>
                 </div>
                 <div class="top-actions">
-                    <button class="btn btn-outline" onclick="checkHealth()">⚡ Check Status</button>
+                    <button class="btn btn-outline" onclick="triggerInstantSelfie()">📷 Instant Selfie</button>
+                    <button class="btn btn-primary" onclick="checkHealth()">⚡ Server Health</button>
                 </div>
             </header>
 
-            <!-- Chat View -->
+            <!-- 1. Private Chat View (Default Active on Reload) -->
             <section id="tab-chat" class="tab-page active">
                 <div class="chat-container">
                     <div class="message-history" id="messageHistory">
-                        <div class="msg-bubble assistant">
-                            <div class="msg-author">Riley Jensen</div>
-                            <div class="msg-text">Hey. Welcome to Project Sanctuary. Everything here stays 100% on your machine—no cloud logging, no corporate filters, just us. What's on your mind?</div>
-                            <div class="msg-time">Just now</div>
-                        </div>
+                        <!-- Populated by JS -->
+                    </div>
+
+                    <!-- Suggested Action Chips -->
+                    <div class="action-chips">
+                        <div class="chip" onclick="sendActionChip('*Hug her gently*')">*Hug her gently*</div>
+                        <div class="chip" onclick="sendActionChip('*Lean in close and tease her*')">*Lean in close and tease her*</div>
+                        <div class="chip" onclick="sendActionChip('📷 Can you send me a cute selfie?')">📷 Request Selfie</div>
+                        <div class="chip" onclick="sendActionChip('*Hold her hand softly*')">*Hold her hand*</div>
+                        <div class="chip" onclick="sendActionChip('🥐 How was your shift today?')">🥐 Ask about her day</div>
                     </div>
 
                     <div class="chat-input-wrapper">
-                        <textarea id="chatInput" placeholder="Write a private message..." rows="1"></textarea>
+                        <textarea id="chatInput" placeholder="Write an unconstrained message..." rows="1"></textarea>
                         <button id="sendBtn" class="btn btn-primary">Send ➔</button>
                     </div>
                 </div>
             </section>
 
-            <!-- User Profile View -->
-            <section id="tab-profile" class="tab-page">
-                <div class="settings-card" style="max-width:800px;">
-                    <h3>👤 Persona & Knowledge Vault</h3>
-                    <p class="desc">Everything saved here is encrypted in your local database so your virtual partner knows your preferences, comfort style, and interests.</p>
-                    
-                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px;">
-                        <div class="setting-group">
-                            <label>Your Name</label>
-                            <input type="text" id="profName" value="Daniel">
-                        </div>
-                        <div class="setting-group">
-                            <label>Preferred Nickname</label>
-                            <input type="text" id="profNickname" value="babe">
-                        </div>
-                        <div class="setting-group">
-                            <label>Gender</label>
-                            <input type="text" id="profGender" value="Male">
-                        </div>
-                        <div class="setting-group">
-                            <label>Love Language</label>
-                            <input type="text" id="profLoveLang" value="Words of Affirmation & Quality Time">
-                        </div>
-                    </div>
+            <!-- 2. Explore Lounge -->
+            <section id="tab-lounge" class="tab-page">
+                <div style="margin-bottom: 14px;">
+                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 4px;">🔥 Fantasy & Companion Lounge</h2>
+                    <p style="color: var(--text-muted); font-size: 13px;">Explore an infinite universe of intimate fantasies—from futanari and kitsunes to vampires, dragonesses, alien empresses, and cybernetic companions.</p>
+                </div>
 
-                    <div class="setting-group" style="margin-top:12px;">
-                        <label>Hobbies & Favorite Music/Tech</label>
-                        <input type="text" id="profHobbies" value="Gaming, Tech, AI projects, Music">
+                <!-- Instant Fantasy Creator Bar -->
+                <div class="card-hero" style="margin-bottom: 14px; background: linear-gradient(135deg, rgba(139, 92, 246, 0.15), rgba(236, 72, 153, 0.1)); border: 1px solid rgba(139, 92, 246, 0.4);">
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <input type="text" id="customFantasyInput" placeholder="✨ Type any fantasy (e.g. 'Goth Kitsune yandere who is obsessed with you', 'Curvy Dark Elf Queen', 'Submissive Lamia familiar')..." style="flex: 1; padding: 12px 18px; border-radius: 14px; background: rgba(0,0,0,0.5); border: 1px solid var(--border-glass); color: #fff; font-size: 14px; font-family: inherit;" />
+                        <button class="btn btn-primary" id="btnCreateFantasy" onclick="createCustomFantasy()">Generate Fantasy ✨</button>
                     </div>
+                </div>
 
-                    <div class="setting-group" style="margin-top:12px;">
-                        <label>Favorite Foods & Drinks</label>
-                        <input type="text" id="profFoods" value="Pizza, Coffee, Steak">
-                    </div>
+                <!-- Universal Card Importer Dropzone -->
+                <div class="card-hero" id="cardDropZone" style="margin-bottom: 18px; border: 2px dashed rgba(139, 92, 246, 0.4); text-align: center; cursor: pointer; padding: 18px; background: rgba(139, 92, 246, 0.05); transition: all 0.2s;" onclick="document.getElementById('cardFileInput').click()">
+                    <div style="font-size: 16px; font-weight: 700; margin-bottom: 4px; color: #c084fc;">📥 Drag & Drop Any Character Card (.PNG or .JSON)</div>
+                    <div style="font-size: 12px; color: var(--text-muted);">Supports all Tavern V1/V2/V3, Chub, SillyTavern, JanitorAI, & custom archetypes. Click or drop to import instantly.</div>
+                    <input type="file" id="cardFileInput" accept=".png,.json,.card" style="display: none;" onchange="handleCardFileUpload(this.files)" />
+                </div>
 
-                    <div class="setting-group" style="margin-top:12px;">
-                        <label>Comfort Style (How you like to be comforted when stressed)</label>
-                        <input type="text" id="profComfort" value="Playful banter, gentle listening, warm reassurance">
-                    </div>
-
-                    <div class="setting-group" style="margin-top:12px;">
-                        <label>Personal Notes & Guidelines</label>
-                        <textarea id="profNotes" rows="2" style="width:100%; background:var(--surface-color); color:#fff; border:1px solid var(--border-color); border-radius:8px; padding:8px;">Night owl, values privacy & deep loyalty.</textarea>
-                    </div>
-
-                    <button class="btn btn-primary" style="margin-top:16px; width:100%;" onclick="saveProfileData()">Save Profile Vault 💾</button>
+                <div class="action-chips" style="margin-bottom: 18px;">
+                    <div class="chip active-chip" id="filter-all" onclick="filterLounge('all')">✨ All Fantasies</div>
+                    <div class="chip" id="filter-futa" onclick="filterLounge('futa')">🍆 Futa & Intersex</div>
+                    <div class="chip" id="filter-kemono" onclick="filterLounge('kemono')">🦊 Kitsune & Neko</div>
+                    <div class="chip" id="filter-demon" onclick="filterLounge('demon')">🧛‍♀️ Vampire & Succubus</div>
+                    <div class="chip" id="filter-dragon" onclick="filterLounge('dragon')">🐉 Dragons & Monsters</div>
+                    <div class="chip" id="filter-mythic" onclick="filterLounge('mythic')">🧝‍♀️ Dark Elves & Sirens</div>
+                    <div class="chip" id="filter-scifi" onclick="filterLounge('scifi')">👽 Aliens & Cyborgs</div>
+                    <div class="chip" id="filter-twins" onclick="filterLounge('twins')">👯‍♀️ Twins & Duos</div>
+                    <div class="chip" id="filter-human" onclick="filterLounge('human')">🔧 Tomboy & Human</div>
+                </div>
+                <div class="grid-cards" id="loungeCardsGrid">
+                    <!-- Populated by JS -->
                 </div>
             </section>
 
-            <!-- Virtual Partner View -->
+            <!-- 3. Fantasy Matrix Studio & Scenario Picker -->
+            <section id="tab-matrix" class="tab-page">
+                <div style="margin-bottom: 16px;">
+                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 4px;">🎭 Fantasy Matrix Studio</h2>
+                    <p style="color: var(--text-muted); font-size: 13px;">Mix & match any species, body type, intimate scenario, and dynamic from the database, or roll random!</p>
+                </div>
+
+                <div style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
+                    <button class="btn btn-outline" onclick="randomizeFantasyMatrix()">🎲 Surprise Me (Roll Random Fantasy)</button>
+                    <button class="btn btn-primary" onclick="buildFantasyFromMatrix()">🚀 Manifest & Launch Fantasy</button>
+                </div>
+
+                <!-- Custom Name -->
+                <div class="card-hero" style="margin-bottom: 16px;">
+                    <h3 style="font-size: 15px; margin-bottom: 8px;">Companion Name (Optional)</h3>
+                    <input type="text" id="matrixCustomName" placeholder="e.g. Aeris, Seraphina, Kira (or leave blank to auto-name)" style="width: 100%; padding: 10px 14px; border-radius: 12px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-glass); color: #fff;" />
+                </div>
+
+                <!-- 1. Species / Archetype -->
+                <div class="card-hero" style="margin-bottom: 16px;">
+                    <h3 style="font-size: 15px; margin-bottom: 10px;">1. Select Species & Fantasy Archetype</h3>
+                    <div id="matrixSpeciesChips" class="action-chips" style="flex-wrap: wrap;"></div>
+                </div>
+
+                <!-- 2. Body Type & Anatomy -->
+                <div class="card-hero" style="margin-bottom: 16px;">
+                    <h3 style="font-size: 15px; margin-bottom: 10px;">2. Select Body Silhouette & Anatomy</h3>
+                    <div id="matrixBodyChips" class="action-chips" style="flex-wrap: wrap;"></div>
+                </div>
+
+                <!-- 3. Intimate Dynamic -->
+                <div class="card-hero" style="margin-bottom: 16px;">
+                    <h3 style="font-size: 15px; margin-bottom: 10px;">3. Select Intimate Dynamic & Personality</h3>
+                    <div id="matrixDynamicChips" class="action-chips" style="flex-wrap: wrap;"></div>
+                </div>
+
+                <!-- 4. Scenario & Setting -->
+                <div class="card-hero" style="margin-bottom: 16px;">
+                    <h3 style="font-size: 15px; margin-bottom: 10px;">4. Select Scenario & Starter Hook</h3>
+                    <div id="matrixScenarioChips" class="action-chips" style="flex-wrap: wrap;"></div>
+                </div>
+
+                <!-- 5. Initial Wardrobe -->
+                <div class="card-hero" style="margin-bottom: 24px;">
+                    <h3 style="font-size: 15px; margin-bottom: 10px;">5. Select Initial Attire / State</h3>
+                    <div id="matrixWardrobeChips" class="action-chips" style="flex-wrap: wrap;"></div>
+                </div>
+            </section>
+
+            <!-- 4. Moments & Secret Diary Vault -->
+            <section id="tab-moments" class="tab-page">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                    <div>
+                        <h2 style="font-size: 24px; font-weight: 800;">📸 Private Moments & Diary</h2>
+                        <p style="color: var(--text-muted); font-size: 13px;">Unlocked selfies and personal diary entries for the active companion.</p>
+                    </div>
+                    <div style="display: flex; gap: 8px;">
+                        <button class="btn btn-primary" id="btnShowPhotos" onclick="switchMomentsSubTab('photos')">Photos 📸</button>
+                        <button class="btn btn-outline" id="btnShowDiary" onclick="switchMomentsSubTab('diary')">Secret Diary 📖</button>
+                    </div>
+                </div>
+
+                <div id="momentsPhotosView" class="photo-grid">
+                    <!-- Photos rendered by JS -->
+                </div>
+
+                <div id="momentsDiaryView" style="display: none; display: flex; flex-direction: column; gap: 14px;">
+                    <!-- Diary entries rendered by JS -->
+                </div>
+            </section>
+
+            <!-- 4. Partner & Wardrobe -->
             <section id="tab-partner" class="tab-page">
-                <div class="settings-card" style="max-width:800px;">
-                    <h3>💕 Virtual Partner Dashboard</h3>
-                    <p class="desc">Live partner status, time-aware greetings, and quick relationship actions.</p>
-
-                    <div style="background:var(--surface-color); padding:16px; border-radius:12px; border:1px solid var(--border-color); margin-bottom:20px;">
-                        <h4 style="color:var(--secondary-color); margin-bottom:8px;" id="partnerGreetingText">Good evening babe! ❤️</h4>
-                        <p style="color:#aaa; font-size:14px;" id="partnerActivityText">Status: Relaxing on the couch</p>
-                    </div>
-
-                    <div style="display:flex; gap:12px; margin-bottom:20px;">
-                        <button class="btn btn-primary" onclick="requestQuickSelfie()">Request Instant Selfie 📷</button>
-                        <button class="btn btn-secondary" onclick="sendVirtualGift('Flowers 💐')">Send Flowers 💐</button>
-                        <button class="btn btn-secondary" onclick="sendVirtualGift('Chocolates 🍫')">Send Chocolates 🍫</button>
-                    </div>
-
-                    <!-- Wardrobe & Custom Outfit Box -->
-                    <div style="background:var(--surface-color); padding:16px; border-radius:12px; border:1px solid var(--border-color);">
-                        <h4 style="color:#fff; margin-bottom:8px;">👗 Partner Active Outfit & Custom Wardrobe</h4>
-                        <p style="color:#aaa; font-size:13px; margin-bottom:12px;">Type any custom outfit description below (e.g. <em>"vintage leather jacket & jeans"</em> or <em>"cozy Christmas sweater"</em>):</p>
-
-                        <div style="display:flex; gap:8px;">
-                            <input type="text" id="customOutfitInput" placeholder="Enter custom outfit..." style="flex:1; background:#0b0d13; color:#fff; border:1px solid var(--border-color); border-radius:8px; padding:8px 12px;">
-                            <button class="btn btn-primary" onclick="saveCustomOutfit()">Apply Outfit 👗</button>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Fun & Games View -->
-            <section id="tab-games" class="tab-page">
-                <div class="settings-card" style="max-width:800px;">
-                    <h3>🔮 Daily Fortune & Playful Games</h3>
-                    <p class="desc">Interactive fortunes, mood advice, and 2-player choice games with your virtual partner.</p>
-
-                    <div style="display:flex; gap:12px; margin-bottom:20px; flex-wrap:wrap;">
-                        <button class="btn btn-primary" onclick="fetchDailyFortune()">Get Today's Partner Fortune 🔮</button>
-                        <button class="btn btn-secondary" onclick="fetchWouldYouRather()">Play "Would You Rather" 🎮</button>
-                        <button class="btn btn-secondary" style="background:var(--secondary-color);" onclick="fetchTruthOrDare()">Play "Truth or Dare" 😏</button>
-                    </div>
-
-                    <div id="gameResultBox" style="background:var(--surface-color); padding:16px; border-radius:12px; border:1px solid var(--border-color); color:#fff; display:none;">
-                        <h4 id="gameTitle" style="color:var(--secondary-color); margin-bottom:8px;"></h4>
-                        <p id="gameContent" style="font-size:15px; line-height:1.5;"></p>
-                    </div>
-                </div>
-            </section>
-
-            <!-- 3D Avatar Stage View -->
-            <section id="tab-avatar3d" class="tab-page">
-                <div class="settings-card" style="max-width:800px; text-align:center;">
-                    <h3>💃 Interactive 3D VRM Avatar Stage</h3>
-                    <p class="desc">Render real-time 3D VRM companion avatars with idle animations, expression morphing, and autonomous pose updates.</p>
-
-                    <div style="margin-bottom:12px; display:flex; justify-content:center; gap:12px;">
-                        <input type="file" id="vrmFileInput" accept=".vrm,.glb,.gltf" style="display:none;" onchange="uploadVrmModelFile(event)">
-                        <button class="btn btn-primary" onclick="document.getElementById('vrmFileInput').click()">Upload Custom .VRM / .GLB Model 📤</button>
-                    </div>
-
-                    <div style="width:100%; height:450px; background:#000; border-radius:16px; position:relative; overflow:hidden; border:1px solid var(--border-color); margin-top:16px;">
-                        <canvas id="vrmCanvas" style="width:100%; height:100%;"></canvas>
-                    </div>
-
-                    <div style="margin-top:16px; display:flex; justify-content:center; gap:12px;">
-                        <button class="btn btn-secondary" onclick="setVrmExpression('happy')">Smile 😊</button>
-                        <button class="btn btn-secondary" onclick="setVrmExpression('relaxed')">Relaxed 😌</button>
-                        <button class="btn btn-secondary" onclick="setVrmExpression('surprised')">Surprised 😮</button>
-                        <button class="btn btn-secondary" onclick="setVrmExpression('aa')">Lip Sync 🗣️</button>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Visual Studio View -->
-            <section id="tab-studio" class="tab-page">
-                <div class="settings-card" style="max-width:800px;">
-                    <h3>🎨 Interactive Visual Studio (Offline SD Render)</h3>
-                    <p class="desc">Configure companion outfit, setting, and pose to render instant 8K Stable Diffusion photos offline.</p>
+                <div style="max-width: 700px;">
+                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 16px;">💖 Partner Customization</h2>
                     
-                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px;">
-                        <div class="setting-group">
-                            <label>Companion</label>
-                            <input type="text" id="studioCompanion" value="Riley Jensen">
-                        </div>
-                        <div class="setting-group">
-                            <label>Outfit</label>
-                            <input type="text" id="studioOutfit" value="faded band tee & denim cutoffs">
-                        </div>
-                        <div class="setting-group">
-                            <label>Setting / Room</label>
-                            <input type="text" id="studioSetting" value="sunlit cozy kitchen counter">
-                        </div>
-                        <div class="setting-group">
-                            <label>Camera Pose</label>
-                            <input type="text" id="studioPose" value="leaning back, warm playful smile, looking at viewer">
+                    <div class="card-hero" style="margin-bottom: 20px;">
+                        <h3 style="margin-bottom: 10px; font-size: 16px;">Active Mood</h3>
+                        <div style="display: flex; gap: 10px;">
+                            <button class="btn btn-outline" onclick="setMood('CozyCaring')">Cozy Caring 🥐</button>
+                            <button class="btn btn-outline" onclick="setMood('PlayfulWitty')">Playful Witty 😉</button>
                         </div>
                     </div>
 
-                    <button class="btn btn-primary" style="margin-top:16px; width:100%;" onclick="renderStudioPhoto()">Render Offline Photo 🖼️</button>
+                    <div class="card-hero" style="margin-bottom: 20px;">
+                        <h3 style="margin-bottom: 10px; font-size: 16px;">Custom Active Wardrobe</h3>
+                        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Specify any custom outfit tags for future selfies and scenes:</p>
+                        <input type="text" id="wardrobeInput" placeholder="e.g. vintage leather jacket and ripped jeans" style="width: 100%; padding: 12px 16px; border-radius: 12px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-glass); color: #fff; margin-bottom: 12px;" />
+                        <button class="btn btn-primary" onclick="saveWardrobe()">Apply Outfit 👗</button>
+                    </div>
 
-                    <div id="studioPreview" style="margin-top:20px; text-align:center; display:none;">
-                        <h4>Generated Offline Selfie:</h4>
-                        <img id="studioResultImg" src="" style="max-width:100%; border-radius:12px; margin-top:12px; border:1px solid var(--border-color);" />
+                    <div class="card-hero">
+                        <h3 style="margin-bottom: 10px; font-size: 16px;">Send Surprise Gift</h3>
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                            <button class="btn btn-outline" onclick="sendGift('Flowers 💐')">Flowers 💐</button>
+                            <button class="btn btn-outline" onclick="sendGift('Chocolates 🍫')">Chocolates 🍫</button>
+                            <button class="btn btn-outline" onclick="sendGift('Diamond Ring 💍')">Diamond Ring 💍</button>
+                            <button class="btn btn-outline" onclick="sendGift('Warm Coffee ☕')">Warm Coffee ☕</button>
+                        </div>
                     </div>
                 </div>
             </section>
 
-            <!-- Settings View -->
+            <!-- 5. LoRA & SD Visual Engine Studio -->
+            <section id="tab-loras" class="tab-page">
+                <div style="margin-bottom: 16px;">
+                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 4px;">🎨 LoRA & Diffusion Models Studio</h2>
+                    <p style="color: var(--text-muted); font-size: 13px;">Manage specialized body types, anatomical LoRAs, and download new models for zero-downtime switching.</p>
+                </div>
+
+                <!-- Download New LoRA Bar -->
+                <div class="card-hero" style="margin-bottom: 18px; border: 1px solid rgba(139, 92, 246, 0.4);">
+                    <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 6px; color: #c084fc;">📥 Download New LoRA / Safetensors</h3>
+                    <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">Paste any direct download URL from CivitAI or HuggingFace (e.g. specialized body types, poses, fantasy accessories):</p>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <input type="text" id="loraDownloadUrl" placeholder="https://civitai.com/api/download/models/... or https://huggingface.co/..." style="flex: 1; min-width: 260px; padding: 12px 16px; border-radius: 12px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-glass); color: #fff;" />
+                        <input type="text" id="loraCustomName" placeholder="Custom Name (e.g. futa_v2, thick_curves)" style="width: 200px; padding: 12px 16px; border-radius: 12px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-glass); color: #fff;" />
+                        <button class="btn btn-primary" id="btnDownloadLora" onclick="downloadNewLora()">Download LoRA 🚀</button>
+                    </div>
+                </div>
+
+                <!-- Active Base Checkpoint Switcher -->
+                <div class="card-hero" style="margin-bottom: 18px; border: 1px solid rgba(236, 72, 153, 0.4);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                        <h3 style="font-size: 16px; font-weight: 700; color: #f472b6;">⚡ Active Base Checkpoint Engine</h3>
+                        <span id="activeBaseModelBadge" style="font-size: 12px; background: rgba(236, 72, 153, 0.2); color: #f472b6; padding: 4px 10px; border-radius: 8px; font-weight: 700;">Loading...</span>
+                    </div>
+                    <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">Hot-swap between base models (e.g. DreamShaper8 LCM, Pony Diffusion XL, SDXL) with zero server downtime:</p>
+                    <div id="baseModelsList" style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+
+                <!-- Installed LoRAs Grid -->
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                    <h3 style="font-size: 18px; font-weight: 700;">Installed LoRAs in <code style="font-size: 13px; color: #ec4899;">models/lora-models/</code></h3>
+                    <button class="btn btn-outline" style="padding: 6px 14px; font-size: 12px;" onclick="loadInstalledLoras()">🔄 Refresh LoRAs</button>
+                </div>
+                <div class="grid-cards" id="lorasGrid">
+                    <!-- Populated by JS -->
+                </div>
+            </section>
+
+            <!-- 6. Tavern Card Importer -->
+            <section id="tab-cards" class="tab-page">
+                <div style="max-width: 700px;">
+                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 16px;">🎴 Tavern V2 Card & JSON Importer</h2>
+                    <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 16px;">Paste character JSON or drop Tavern Card specs below to import instantly into SQLite:</p>
+                    
+                    <textarea id="importJsonText" rows="12" placeholder='{"name": "...", "description": "...", "personality": "...", "first_mes": "..."}' style="width: 100%; padding: 14px; border-radius: 14px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-glass); color: #fff; font-family: monospace; margin-bottom: 14px;"></textarea>
+                    
+                    <button class="btn btn-primary" onclick="importCardJson()">Import Character Card ➔</button>
+                </div>
+            </section>
+
+            <!-- 6. System Status -->
             <section id="tab-settings" class="tab-page">
-                <div class="settings-card">
-                    <h3>🏛️ Project Sanctuary Self-Hosted Settings</h3>
-                    <p class="desc">All memory, cards, and conversations are stored in your encrypted local SQLite database.</p>
-                    <div class="setting-group">
-                        <label>Local Server Port</label>
-                        <input type="text" value="5200" readonly>
-                    </div>
-                    <div class="setting-group">
-                        <label>AI Inference Engine</label>
-                        <input type="text" value="llama-server (haven-chat-v3.0.3.gguf)" readonly>
-                    </div>
-                    <div class="setting-group">
-                        <label>Reasoning Mode</label>
-                        <input type="text" value="Disabled (--reasoning off for direct natural speech)" readonly>
+                <div style="max-width: 700px;">
+                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 16px;">⚙️ Sovereign System Status</h2>
+                    <div class="card-hero" id="statusBox">
+                        <p>Loading server diagnostics...</p>
                     </div>
                 </div>
             </section>
