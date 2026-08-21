@@ -40,7 +40,7 @@ public class LocalInferenceEngine
         var psi = new ProcessStartInfo
         {
             FileName = llamaExe,
-            Arguments = $"--model \"{modelPath}\" {staticPathArg} --port {Port} --host 127.0.0.1 --threads 10 -c 4096 -ngl 99",
+            Arguments = $"--model \"{modelPath}\" {staticPathArg} --port {Port} --host 127.0.0.1 --threads 10 -c 0 -n -1 -ngl 99",
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
