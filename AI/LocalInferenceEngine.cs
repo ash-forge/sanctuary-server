@@ -33,10 +33,14 @@ public class LocalInferenceEngine
             return;
         }
 
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var webPublicDir = Path.Combine(userProfile, @"source\llama.cpp\tools\server\public");
+        var staticPathArg = Directory.Exists(webPublicDir) ? $"--path \"{webPublicDir}\"" : "";
+
         var psi = new ProcessStartInfo
         {
             FileName = llamaExe,
-            Arguments = $"--model \"{modelPath}\" --port {Port} --host 127.0.0.1 --threads 10 -c 4096 -ngl 99",
+            Arguments = $"--model \"{modelPath}\" {staticPathArg} --port {Port} --host 127.0.0.1 --threads 10 -c 4096 -ngl 99",
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
@@ -187,9 +191,11 @@ public class LocalInferenceEngine
 
     private string? FindLlamaExe()
     {
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var candidates = new[]
         {
+            Path.Combine(userProfile, @"gemma4-turbo-family\llama-cpp\llama-server.exe"),
             Path.Combine(localAppData, @"Programs\Ollama\lib\ollama\llama-server.exe"),
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "llama-server.exe"),
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "llama-server.exe"),
