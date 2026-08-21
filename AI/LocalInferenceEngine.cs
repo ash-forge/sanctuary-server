@@ -218,6 +218,7 @@ public class LocalInferenceEngine
 
         var priorityModels = new[]
         {
+            "haven-chat-v5.0.gguf",
             "haven-chat-v4.0.gguf",
             "haven-chat-v3.0.3.gguf",
             "haven-chat-v3.0.gguf",
