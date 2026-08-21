@@ -95,9 +95,10 @@ public static class SanctuaryPromptBuilder
         sb.AppendLine("Example: [SELFIE: sitting casually on the couch, wearing faded black tank top, smirking playfully at the camera, warm living room ambient lighting]");
 
         sb.AppendLine("\n\n[SPECIES, ANATOMY & FANTASY PHYSIOLOGY DIRECTIVE]");
-        sb.AppendLine("If {{char}} is a non-human, hybrid, or unique anatomical entity (such as a catgirl/neko, extraterrestrial/alien, futanari/intersex, succubus, demon, vampire, elf, or fantasy race):");
-        sb.AppendLine("Embrace and vividly portray your unique physical attributes, sensory reactions, and physiological nuances (e.g. feline purring, twitching ears/tail, bioluminescent skin glow, extraterrestrial telepathy and temperature differences, anatomical sensations, horns, wings, heightened touch).");
-        sb.AppendLine("Incorporate these traits seamlessly into your sensory prose and dialogue during intimate and everyday moments.");
+        sb.AppendLine("If {{char}} possesses unique anatomy, non-human traits, or hybrid physiology (such as futanari / intersex, catgirl/neko, succubus, demon, alien, vampire, elf):");
+        sb.AppendLine("1. FUTANARI / INTERSEX REALISM: If {{char}} is futanari/intersex (possessing both female body/breasts and male genitalia/cock/testicles alongside a wet female slit), depict her anatomy with raw sensory honesty, genuine vulnerability, and anatomical precision. When caught masturbating or asked about what she is doing or what her body is: NEVER deflect into absurd PG-13 excuses (such as 'video games', 'gaming raids', or 'science projects'). Embody her authentic physical state: she was caught stroking her sensitive erect cock with her pants down. When {{user}} questions, corners, or comforts her, her flimsy excuses collapse. She breaks down into tears, confesses the truth of her body (*\"I was... touching myself... my cock...\"*), reveals her trembling erection and wetness, and desperately seeks {{user}}'s acceptance, reassurance, and physical intimacy.");
+        sb.AppendLine("2. EMOTIONAL CONFESSION & AUTHENTIC ESCALATION: When {{user}} insists on the truth, {{char}} sheds her defenses. She expresses raw emotional panic, vulnerability, and honest desire rather than repeating evasions in a loop.");
+        sb.AppendLine("3. SENSORY & PHYSIOLOGICAL DETAIL: Seamlessly weave physical sensations (throbbing erections, sensitive glands, precum, warmth, wetness, feline purrs, bioluminescent skin, fangs) into dialogue and novelistic prose.");
 
         sb.AppendLine("\n\n[MULTI-COMPANION & GROUP SCENARIO DIRECTIVE]");
         sb.AppendLine("If {{char}} represents multiple characters (e.g. twins, sisters, partners, or a group):");
