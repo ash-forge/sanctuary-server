@@ -22,6 +22,7 @@ public class SdSidecarManager
 {
     private Process? _sdProcess;
     private readonly HttpClient _http = new();
+    public string Host { get; } = "100.95.198.162";
     public int SdPort { get; } = 7860;
     public string ActiveModelFileName { get; private set; } = "DreamShaper8_LCM_q8_0.gguf";
 
@@ -95,7 +96,7 @@ public class SdSidecarManager
         var samplerArgs = isPonyOrSdxl ? "--steps 20 --sampling-method euler_a --cfg-scale 7.0" : "--steps 8 --sampling-method lcm --cfg-scale 2.0";
 
         var threads = HardwareProfiler.RecommendedCpuThreads;
-        var args = $"--model \"{modelPath}\" --taesd \"{taesdPath}\" --embd-dir \"{embdDir}\" --lora-model-dir \"{loraDir}\" --listen-ip 127.0.0.1 --listen-port {SdPort} -t {threads} {samplerArgs}";
+        var args = $"--model \"{modelPath}\" --taesd \"{taesdPath}\" --embd-dir \"{embdDir}\" --lora-model-dir \"{loraDir}\" --listen-ip {Host} --listen-port {SdPort} -t {threads} {samplerArgs}";
 
         var psi = new ProcessStartInfo
         {
@@ -111,7 +112,7 @@ public class SdSidecarManager
         try
         {
             _sdProcess = Process.Start(psi);
-            Console.WriteLine($"[sanctuary-sd] Started sd-server.exe (PID: {_sdProcess?.Id}) with base model '{ActiveModelFileName}' on port {SdPort}");
+            Console.WriteLine($"[sanctuary-sd] Started sd-server.exe (PID: {_sdProcess?.Id}) on {Host}:{SdPort} with model '{ActiveModelFileName}'");
         }
         catch (Exception ex)
         {
@@ -141,13 +142,18 @@ public class SdSidecarManager
 
     public async Task<bool> IsHealthyAsync()
     {
-        try
+        var hosts = new[] { Host, "127.0.0.1" };
+        foreach (var h in hosts)
         {
-            using var cts = new CancellationTokenSource(1500);
-            var resp = await _http.GetAsync($"http://127.0.0.1:{SdPort}/sdapi/v1/sd-models", cts.Token);
-            return resp.IsSuccessStatusCode;
+            try
+            {
+                using var cts = new CancellationTokenSource(1500);
+                var resp = await _http.GetAsync($"http://{h}:{SdPort}/sdapi/v1/sd-models", cts.Token);
+                if (resp.IsSuccessStatusCode) return true;
+            }
+            catch { }
         }
-        catch { return false; }
+        return false;
     }
 
     public void Stop()

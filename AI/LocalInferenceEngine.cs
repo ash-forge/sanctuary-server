@@ -13,6 +13,7 @@ public class LocalInferenceEngine
 {
     private Process? _llamaProcess;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(300) };
+    public string Host { get; } = "100.95.198.162";
     public int Port { get; } = 11438;
     public int FallbackPort { get; } = 11436;
 
@@ -40,7 +41,7 @@ public class LocalInferenceEngine
         var psi = new ProcessStartInfo
         {
             FileName = llamaExe,
-            Arguments = $"--model \"{modelPath}\" {staticPathArg} --port {Port} --host 127.0.0.1 --threads 10 -c 0 -n -1 -ngl 99",
+            Arguments = $"--model \"{modelPath}\" {staticPathArg} --port {Port} --host {Host} --threads 10 -c 0 -n -1 -ngl 99",
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
@@ -56,7 +57,7 @@ public class LocalInferenceEngine
             _llamaProcess.Start();
             _llamaProcess.BeginOutputReadLine();
             _llamaProcess.BeginErrorReadLine();
-            Console.WriteLine($"[sanctuary-ai] Started llama-server process (PID: {_llamaProcess.Id}) on port {Port}");
+            Console.WriteLine($"[sanctuary-ai] Started llama-server process (PID: {_llamaProcess.Id}) on {Host}:{Port}");
         }
         catch (Exception ex)
         {
@@ -66,13 +67,34 @@ public class LocalInferenceEngine
 
     public async Task<bool> IsHealthyAsync(int targetPort = 11438)
     {
-        try
+        var hosts = new[] { Host, "127.0.0.1" };
+        foreach (var h in hosts)
         {
-            using var cts = new CancellationTokenSource(1500);
-            var resp = await _http.GetAsync($"http://127.0.0.1:{targetPort}/health", cts.Token);
-            return resp.IsSuccessStatusCode;
+            try
+            {
+                using var cts = new CancellationTokenSource(1500);
+                var resp = await _http.GetAsync($"http://{h}:{targetPort}/health", cts.Token);
+                if (resp.IsSuccessStatusCode) return true;
+            }
+            catch { }
         }
-        catch { return false; }
+        return false;
+    }
+
+    private async Task<string> GetActiveHostAsync(int port)
+    {
+        var hosts = new[] { Host, "127.0.0.1" };
+        foreach (var h in hosts)
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(1000);
+                var resp = await _http.GetAsync($"http://{h}:{port}/health", cts.Token);
+                if (resp.IsSuccessStatusCode) return h;
+            }
+            catch { }
+        }
+        return Host;
     }
 
     public async Task<bool> WaitForHealthyEndpointAsync(int maxWaitSeconds = 12)
@@ -101,11 +123,12 @@ public class LocalInferenceEngine
         foreach (var p in targetPorts)
         {
             if (!await IsHealthyAsync(p)) continue;
+            var activeHost = await GetActiveHostAsync(p);
 
             try
             {
                 // Primary: Fast native /completion endpoint with ChatML/Gemma formatting
-                var compUrl = $"http://127.0.0.1:{p}/completion";
+                var compUrl = $"http://{activeHost}:{p}/completion";
                 var promptSb = new StringBuilder();
                 promptSb.Append($"<start_of_turn>system\n{systemPrompt}<end_of_turn>\n");
                 if (history != null && history.Count > 0)

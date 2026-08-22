@@ -13,6 +13,7 @@ public class SdImageGenerator
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(600) };
     private readonly IWebHostEnvironment _env;
 
+    public string Host { get; } = "100.95.198.162";
     public int SdPort { get; } = 7860;
 
     public SdImageGenerator(IWebHostEnvironment env)
@@ -20,20 +21,42 @@ public class SdImageGenerator
         _env = env;
     }
 
+    private async Task<string> GetActiveHostAsync()
+    {
+        var hosts = new[] { Host, "127.0.0.1" };
+        foreach (var h in hosts)
+        {
+            try
+            {
+                using var cts = new System.Threading.CancellationTokenSource(1500);
+                var resp = await _http.GetAsync($"http://{h}:{SdPort}/sdapi/v1/sd-models", cts.Token);
+                if (resp.IsSuccessStatusCode) return h;
+            }
+            catch { }
+        }
+        return Host;
+    }
+
     public async Task<bool> IsSdAvailableAsync()
     {
-        try
+        var hosts = new[] { Host, "127.0.0.1" };
+        foreach (var h in hosts)
         {
-            using var cts = new System.Threading.CancellationTokenSource(2500);
-            var resp = await _http.GetAsync($"http://127.0.0.1:{SdPort}/sdapi/v1/sd-models", cts.Token);
-            return resp.IsSuccessStatusCode;
+            try
+            {
+                using var cts = new System.Threading.CancellationTokenSource(2500);
+                var resp = await _http.GetAsync($"http://{h}:{SdPort}/sdapi/v1/sd-models", cts.Token);
+                if (resp.IsSuccessStatusCode) return true;
+            }
+            catch { }
         }
-        catch { return false; }
+        return false;
     }
 
     public async Task<(string? url, string? error)> GenerateImageAsync(string prompt, string negativePrompt = "", int width = 512, int height = 768)
     {
-        var url = $"http://127.0.0.1:{SdPort}/sdapi/v1/txt2img";
+        var activeHost = await GetActiveHostAsync();
+        var url = $"http://{activeHost}:{SdPort}/sdapi/v1/txt2img";
         var positiveEnhancers = "raw photo, 8k uhd, dslr, high quality, film grain, Fujifilm XT3, candid selfie, natural lighting, realistic skin texture, soft shadows, sharp focus, masterpiece";
         var defaultNegatives = "(deformed, distorted, disfigured:1.3), poorly drawn, bad anatomy, wrong anatomy, extra limb, missing limb, floating limbs, (mutated hands and fingers:1.4), disconnected limbs, mutation, mutated, ugly, disgusting, blurry, amputation, watermark, signature, text, cartoon, 3d, cgi, render, illustration";
 
