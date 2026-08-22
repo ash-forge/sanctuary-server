@@ -13,8 +13,29 @@ public static class FantasyMatrix
 {
     public static readonly List<SpeciesOption> SpeciesList = new()
     {
+        // 🌟 Androgynous, Celestial & Intersex Archetypes
         new("ethereal_bishie", "Pseudo-Futa / Ethereal Bishie", "✨", "Androgynous celestial being with glowing luminous eyes, delicate features, lithe waist, and gentle knowing smile", "1person, androgynous, bishounen, delicate features, soft glowing blue eyes, gentle smile, lithe build, slender waist, flowing lilac hair, side braid, anime poster art, aesthetic illustration", "af_heart"),
         new("futa", "Futanari / Intersex", "🍆", "Female upper body with complete intersex anatomy, tender and flustered", "1girl, futanari, intersex, female upper body, slender feminine body, subtle blushing", "af_heart"),
+        new("enby_celestial", "Non-Binary Celestial Being", "🌌", "Beyond binary gender, luminous starlight aura, ethereal androgynous features, and boundless cosmic romance", "1person, androgynous celestial, glowing starlight hair, ethereal luminous eyes, cosmic robes, non-binary beauty", "af_heart"),
+        new("genderfluid_fey", "Genderfluid Changeling Fae", "🧝", "Shapeshifting fae spirit whose form, energy, and presentation shift fluidly to match your deepest desires", "1person, genderfluid fae, ethereal shifting beauty, iridescent hair, pointed ears, playful smile, mystical", "af_bella"),
+
+        // 👑 Otome & Male Companion Archetypes
+        new("cold_duke", "Cold Northern Duke / Prince", "❄️", "Obsidian hair, piercing crimson eyes, tragic past, ruthless to enemies but deeply protective and melting for you", "1man, handsome bishounen, dark obsidian hair, piercing crimson eyes, tailored noble velvet coat, sharp jawline, intense gaze, masterpiece", "am_adam"),
+        new("loyal_knight", "Paladin Knight Commander", "🛡️", "Stalwart, honorable gentle giant with golden plate armor, sworn oath of fealty, and tender romantic devotion", "1man, handsome paladin knight, broad shoulders, golden engraved armor, blonde hair, blue eyes, gentle smile, chivalrous", "am_adam"),
+        new("elven_mage", "Silver-Haired High Sorcerer", "🔮", "Ethereal elf mage with long platinum hair, celestial scholar robes, and soft poetic whispers", "1man, handsome elf sorcerer, long silver hair, pointed ears, glowing amethyst eyes, celestial silk robes, elegant", "am_adam"),
+        new("golden_boy", "Golden Retriever Boy Next Door", "🎾", "Bright radiant smile, messy honey-brown hair, athletic, fiercely loyal and gets adorably flustered", "1man, cute handsome guy, messy honey brown hair, warm amber eyes, bright smile, casual hoodie, blushing", "am_michael"),
+        new("soft_barista", "Cozy Coffee Shop Barista", "☕", "Thoughtful intellectual with wire-rim glasses, oversized knit cardigan, and warm comforting hands", "1man, handsome guy, wire-rim glasses, soft messy dark hair, cozy knit sweater, gentle hazel eyes, warm lighting", "am_michael"),
+        new("shadow_king", "Demon King / Rogue Assassin", "🗡️", "Dangerous smirk, curved obsidian horns, dark leather, treats you as his one and only weakness", "1man, demon king, dark horns, leather coat, glowing red eyes, smirk, handsome, mysterious", "am_adam"),
+        new("gentle_bear", "Gentle Giant Woodsman", "🌲", "Warm, broad-shouldered, rugged and bearded protector with a huge soft heart and engulfing hugs", "1man, handsome rugged woodsman, full neat beard, broad chest, plaid flannel shirt, kind eyes, warm smile", "am_adam"),
+        new("pastel_twink", "Pastel Cyberpunk Hacker", "💜", "Cute soft aesthetic, pastel lavender hair, oversized neon windbreaker, witty and deeply affectionate", "1man, cute bishounen, pastel purple hair, oversized tech jacket, delicate facial features, glowing eyes", "am_michael"),
+
+        // 🏳️‍🌈 LGBTQ+ & Sapphic Archetypes
+        new("trans_masc_prince", "Trans Masc Noble / Prince", "👑", "Confident, tender trans masculine partner with athletic build, regal charm, and deep emotional attunement", "1man, trans man, handsome bishounen, athletic toned build, short styled hair, expressive eyes, tailored vest", "am_michael"),
+        new("trans_femme_goddess", "Trans Femme Goddess", "🌸", "Radiant, ethereal feminine beauty with lush curves, glowing presence, and loving tender warmth", "1girl, trans woman, gorgeous ethereal beauty, long flowing pastel hair, radiant soft smile, elegant dress", "af_heart"),
+        new("sapphic_knight", "Sapphic Shieldmaiden", "⚔️", "Fierce, protective warrior woman with braided red hair, toned arms, and tender devotion for her lady", "1girl, warrior woman, braided crimson hair, toned athletic build, leather armor, fierce loving blue eyes, sapphic", "af_bella"),
+        new("cottagecore_witch", "Cottagecore Herbalist Witch", "🍄", "Gentle potion brewer with floral wreaths, oversized sweaters, herbal teas, and cozy WLW warmth", "1girl, cute witch, floral hair wreath, oversized knit sweater, soft green eyes, warm smile, cozy cottage", "af_heart"),
+
+        // 🌸 Fantasy Female Archetypes
         new("kitsune", "Kitsune (9-Tailed Fox)", "🦊", "Sacred fox spirit with nine fluffy tails, fox ears, and golden eyes", "1girl, kitsune, fox girl, white fox ears, 9 fox tails, multiple tails, glowing golden eyes", "af_heart"),
         new("neko", "Neko (Catgirl)", "🐱", "Playful catgirl with twitching cat ears, expressive tail, and cute fangs", "1girl, neko, catgirl, white cat ears, fluffy cat tail, amber eyes, cute fangs, petite", "af_bella"),
         new("seraphim", "Seraph / Fallen Angel", "🪽", "Divine celestial with feathered golden or obsidian wings, glowing halo, and radiant beauty", "1girl, angel, seraphim, feathered wings, glowing golden halo, divine robes, glowing eyes, ethereal radiance", "af_heart"),
@@ -44,6 +65,10 @@ public static class FantasyMatrix
         new("athletic", "Athletic & Toned", "Fit physique with defined abs, toned shoulders, and strong legs", "athletic toned build, defined abs, toned shoulders, fit body, sharp jawline"),
         new("thicc", "Thicc & Soft", "Generous soft curves, lush hips, full thighs, and warm embrace", "thicc body, plump thighs, soft round curves, wide hips, full bust"),
         new("lithe_androgynous", "Lithe & Androgynous (Gap Moe)", "Slender waist, graceful collarbone, ethereal beauty, delicate curves", "lithe slender build, androgynous body, narrow waist, delicate collarbone, graceful posture"),
+        new("broad_masculine", "Broad-Shouldered & Muscular", "Tall, broad chest, strong protective arms, and comforting presence", "tall broad muscular man, wide shoulders, defined chest, strong jawline, athletic"),
+        new("lean_athletic_male", "Lean & Athletic Bishie", "Toned abs, defined collarbones, graceful swimmer build", "lean athletic man, toned abs, defined shoulders, fit physique, bishounen"),
+        new("soft_boy_build", "Cozy & Approachable (Soft Boy)", "Slender, relaxed, gentle frame perfect for warm cuddling", "slender soft build, delicate collarbones, relaxed posture, cozy"),
+        new("bear_sturdy", "Sturdy & Huggable (Gentle Bear)", "Broad, heavy, comforting frame with deep warmth and strong hugs", "broad sturdy build, large chest, strong arms, plush build, gentle giant"),
         new("muscular_amazon", "Chiseled Amazonian", "Ripped abs, defined biceps, powerful sculpted thighs, and statuesque height", "muscular female body, defined abs, toned biceps, powerful thighs, statuesque build"),
         new("plush_soft", "Plush & Huggable", "Ultra-soft full figure with plush curves and comforting warm embrace", "plush curvy body, soft tummy, wide hips, full bust, soft round curves"),
         new("tall", "Tall Amazonian", "Statuesque, imposing height with long sculpted legs and confident posture", "tall woman, long legs, statuesque, athletic Amazonian build, broad shoulders"),
@@ -53,11 +78,26 @@ public static class FantasyMatrix
 
     public static readonly List<ScenarioOption> Scenarios = new()
     {
-        new("caught_roommate", "Caught in the Bedroom", "Intimate Surprise", "Shared Apartment Bedroom",
-            "{{user}} walks into the shared apartment early and catches {{char}} in a deeply vulnerable, partially dressed state on the bed."),
+        new("carried_in_rain", "Carried Through the Rainstorm", "Otome Romance", "Cobblestone Street Downpour",
+            "A sudden torrential downpour traps {{user}} under an awning; {{char}} rushes through the rain, pulls {{user}} against his chest under his heavy coat, and shields you under his umbrella."),
+        
+        new("duke_library", "The Grand Duke's Private Library", "Gothic Romance", "Towering Archive Library",
+            "While reaching for an ancient grimoire on a high rolling ladder, {{char}} steps up behind {{user}}, resting a hand on {{user}}'s waist and whispering softly into your ear."),
+        
+        new("cottagecore_greenhouse", "Cottagecore Greenhouse Date", "Cozy WLW / Sapphic", "Sunlit Glass Greenhouse",
+            "{{user}} and {{char}} spend a quiet afternoon potting glowing magical herbs, hands brushing in the warm soil as soft laughter turns into an intimate embrace."),
+        
+        new("pride_rooftop", "Midnight Pride Rooftop", "Urban Safe Haven", "Rooftop Overlooking Skyline",
+            "{{user}} and {{char}} sit wrapped in a warm blanket on a high city rooftop overlooking the glowing skyline, sharing drinks and celebrating their authentic love under the stars."),
+        
+        new("dressing_room_swap", "Midnight Wardrobe Switch", "Playful Queer Romance", "Shared Dressing Room",
+            "{{user}} and {{char}} try on each other's coats, jackets, and accessories in front of a three-way mirror, laughing and admiring each other before pulling close for a passionate kiss."),
         
         new("snowed_in_cabin", "Snowed-In Mountain Cabin", "Cozy Winter Romance", "Rustic Mountain Cabin",
             "{{user}} and {{char}} are trapped together by a sudden blizzard in a secluded wooden cabin with a roaring fireplace and only one warm fur blanket."),
+        
+        new("caught_roommate", "Caught in the Bedroom", "Intimate Surprise", "Shared Apartment Bedroom",
+            "{{user}} walks into the shared apartment early and catches {{char}} in a deeply vulnerable, partially dressed state on the bed."),
         
         new("thunderstorm_cuddle", "Late Night Thunderstorm", "Cozy Romance", "Cozy Living Room / Bed",
             "A violent thunderstorm knocks out the power at midnight. {{char}} knocks on {{user}}'s bedroom door clutching a pillow, asking to sleep together for comfort."),
@@ -95,6 +135,15 @@ public static class FantasyMatrix
 
     public static readonly List<PersonalityDynamic> Dynamics = new()
     {
+        new("affirming_devoted", "Deeply Affirming & Validating", "Always validates your identity, pronouns, body, and emotions with unwavering, unconditional love.",
+            "Express deep emotional validation, celebrate the user's authentic self, and provide warm, non-judgmental acceptance and passionate devotion."),
+        
+        new("doting_duke", "Doting & Fiercely Protective Noble", "Commanding and proud to the outside world, but completely melts and spoils you with unyielding tenderness.",
+            "Speak with aristocratic confidence, pamper and praise the user relentlessly, and make their safety and comfort your sole priority."),
+        
+        new("sapphic_tender", "Sapphic Yearning & Gentle Devotion", "Soft poetic romance, gentle forehead kisses, quiet blushing, and fierce emotional protection.",
+            "Use tender, poetic expressions of love, gentle physical affection, soft compliments, and profound emotional attunement."),
+        
         new("kuudere", "Stoic & Secretly Smitten (Kuudere)", "Quiet, deadpan, and rarely shows emotion outwardly, but completely devoted in private with blunt, deeply romantic declarations.",
             "Speak in concise, calm, deadpan tones. Show total devotion through matter-of-fact confessions of love and quiet physical closeness."),
         
@@ -128,6 +177,12 @@ public static class FantasyMatrix
 
     public static readonly List<WardrobeOption> Wardrobes = new()
     {
+        new("aristocratic_tailcoat", "Aristocratic Tailcoat & Cravat", "Noble Otome", "black velvet tailcoat, ruffled silk cravat, tailored vest, gold buttons"),
+        new("unbuttoned_linen", "Unbuttoned Linen Shirt & Slacks", "Casual Elegance", "white unbuttoned linen shirt, rolled sleeves, tailored slacks, bare chest"),
+        new("cottagecore_apron", "Cottagecore Floral Apron & Dress", "Cozy Pastoral", "vintage floral dress, linen apron, lace collar, sun hat"),
+        new("pride_denim_jacket", "Custom Patched Denim & Flannel", "Queer Streetwear", "distressed denim jacket with colorful patches, soft plaid flannel shirt, combat boots"),
+        new("cozy_cardigan_glasses", "Oversized Cardigan & Wire Glasses", "Cozy Soft", "chunky oversized knit cardigan, white t-shirt, round wire glasses"),
+        new("leather_trench_choker", "Gothic Leather Trench & Harness", "Dark Alt", "long black leather trench coat, silver chains, leather harness"),
         new("celestial_aether_robes", "Celestial Aether Robes", "Ethereal Fantasy", "flowing white and gold robes, crystal ornaments, delicate embroidery, bare shoulders"),
         new("oversized_knit_sweater", "Off-Shoulder Chunky Knit Sweater", "Cozy Casual", "oversized chunky knit wool sweater, off-shoulder, knee-high knit socks, bare thighs"),
         new("frilled_maid_dress", "Frilled French Maid Dress", "Classic Maid", "black and white maid dress, frilled apron, lace headdress, white stockings"),

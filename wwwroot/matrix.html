@@ -18,15 +18,19 @@
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background: var(--bg); color: var(--text); padding: 24px; min-height: 100vh; display: flex; flex-direction: column; }
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
     h1 { font-size: 1.6rem; display: flex; align-items: center; gap: 10px; }
     .badge { background: rgba(236, 72, 153, 0.15); color: var(--accent); padding: 4px 10px; border-radius: 9999px; font-size: 0.8rem; border: 1px solid var(--accent); }
     .nav-links { display: flex; gap: 16px; font-size: 0.9rem; }
     .nav-links a { color: var(--text-dim); text-decoration: none; transition: color 0.2s; }
     .nav-links a:hover { color: var(--text); }
     
+    .filter-bar { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+    .filter-chip { background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border); padding: 6px 14px; border-radius: 9999px; font-size: 0.85rem; cursor: pointer; transition: all 0.2s; color: var(--text-dim); }
+    .filter-chip:hover, .filter-chip.active { background: rgba(236, 72, 153, 0.2); border-color: var(--accent); color: white; }
+    
     .section-title { font-size: 1.1rem; font-weight: 700; margin: 18px 0 10px; display: flex; align-items: center; gap: 8px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-bottom: 16px; }
     
     .tile { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; cursor: pointer; transition: all 0.2s; user-select: none; }
     .tile:hover { border-color: rgba(236, 72, 153, 0.4); transform: translateY(-2px); }
@@ -35,7 +39,7 @@
     .tile-desc { font-size: 0.8rem; color: var(--text-dim); line-height: 1.35; }
     
     .action-bar { position: sticky; bottom: 20px; background: rgba(21, 25, 38, 0.95); backdrop-filter: blur(16px); border: 1px solid var(--border); border-radius: 14px; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; gap: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); margin-top: 24px; z-index: 10; }
-    .action-left { display: flex; align-items: center; gap: 16px; flex: 1; }
+    .action-left { display: flex; align-items: center; gap: 16px; flex: 1; flex-wrap: wrap; }
     .action-left input[type="text"] { background: rgba(0,0,0,0.4); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; color: var(--text); outline: none; font-size: 0.95rem; width: 220px; }
     .action-left input[type="text"]:focus { border-color: var(--accent); }
     .checkbox-label { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--text-dim); cursor: pointer; }
@@ -58,13 +62,22 @@
 </head>
 <body>
   <header>
-    <h1>✨ Fantasy Matrix Studio <span class="badge">Next-Gen Archetype Synthesizer</span></h1>
+    <h1>✨ Fantasy Matrix Studio <span class="badge">Universal Companion Synthesizer</span></h1>
     <div class="nav-links">
       <a href="/">💬 Companion Chat</a>
       <a href="/playground.html">🧠 Raw Playground</a>
       <a href="/vrm_stage.html">🎭 3D VRM Stage</a>
     </div>
   </header>
+
+  <div class="filter-bar">
+    <span style="font-size: 0.85rem; color: var(--text-dim); display: flex; align-items: center; margin-right: 4px;">Orientation Filter:</span>
+    <div class="filter-chip active" onclick="setFilter('all', this)">🌈 All Archetypes</div>
+    <div class="filter-chip" onclick="setFilter('otome', this)">👑 Otome & Male Romance</div>
+    <div class="filter-chip" onclick="setFilter('sapphic', this)">🌸 Sapphic & WLW</div>
+    <div class="filter-chip" onclick="setFilter('queer', this)">✨ Non-Binary & Queer</div>
+    <div class="filter-chip" onclick="setFilter('fantasy', this)">🔥 Fantasy Waifus</div>
+  </div>
 
   <main>
     <div class="section-title">🧬 1. Species & Archetype</div>
@@ -127,12 +140,20 @@
 
   <script>
     let matrixData = {};
+    let activeFilter = 'all';
     let selected = {
       speciesId: '',
       bodyTypeId: '',
       scenarioId: '',
       dynamicId: '',
       wardrobeId: ''
+    };
+
+    const filterTags = {
+      otome: ['cold_duke', 'loyal_knight', 'elven_mage', 'golden_boy', 'soft_barista', 'shadow_king', 'gentle_bear', 'broad_masculine', 'lean_athletic_male', 'carried_in_rain', 'duke_library', 'doting_duke', 'aristocratic_tailcoat', 'unbuttoned_linen'],
+      sapphic: ['sapphic_knight', 'cottagecore_witch', 'cottagecore_greenhouse', 'sapphic_tender', 'cottagecore_apron', 'dryad_elf', 'neko', 'kitsune', 'sheer_nightgown'],
+      queer: ['ethereal_bishie', 'futa', 'enby_celestial', 'genderfluid_fey', 'trans_masc_prince', 'trans_femme_goddess', 'pastel_twink', 'lithe_androgynous', 'pride_rooftop', 'dressing_room_swap', 'affirming_devoted', 'pride_denim_jacket', 'celestial_aether_robes'],
+      fantasy: ['kitsune', 'neko', 'seraphim', 'vampire', 'succubus', 'dragon', 'valkyrie', 'darkelf', 'android', 'mermaid', 'wolfgirl', 'bunnygirl', 'goth_doll', 'tomboy', 'goth', 'hourglass', 'thicc', 'compact_futa', 'voluptuous_futa']
     };
 
     async function init() {
@@ -146,6 +167,19 @@
       }
     }
 
+    function setFilter(filter, el) {
+      activeFilter = filter;
+      document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+      el.classList.add('active');
+      renderGrids();
+    }
+
+    function isVisible(itemId) {
+      if (activeFilter === 'all') return true;
+      const allowed = filterTags[activeFilter] || [];
+      return allowed.includes(itemId);
+    }
+
     function renderGrids() {
       renderCategory('speciesGrid', matrixData.species, 'speciesId', item => `${item.icon} ${item.name}`, item => item.description);
       renderCategory('bodyGrid', matrixData.bodyTypes, 'bodyTypeId', item => item.name, item => item.description);
@@ -157,7 +191,11 @@
     function renderCategory(containerId, items, selectKey, titleFn, descFn) {
       const container = document.getElementById(containerId);
       container.innerHTML = '';
-      items.forEach((item, idx) => {
+      
+      const filtered = items.filter(it => isVisible(it.id));
+      const displayItems = filtered.length > 0 ? filtered : items;
+
+      displayItems.forEach((item) => {
         const tile = document.createElement('div');
         tile.className = 'tile' + (selected[selectKey] === item.id ? ' active' : '');
         tile.onclick = () => {
