@@ -13,12 +13,16 @@ public class SdImageGenerator
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(600) };
     private readonly IWebHostEnvironment _env;
 
-    public string Host { get; } = "100.95.198.162";
-    public int SdPort { get; } = 7860;
+    public string Host { get; }
+    public int SdPort { get; }
 
-    public SdImageGenerator(IWebHostEnvironment env)
+    public SdImageGenerator(IWebHostEnvironment env, Microsoft.Extensions.Configuration.IConfiguration config)
     {
         _env = env;
+        Host = config.GetValue<string>("Sanctuary:SdServerHost") 
+            ?? config.GetValue<string>("Sanctuary:ServerHost") 
+            ?? "127.0.0.1";
+        SdPort = config.GetValue<int>("Sanctuary:SdServerPort", 7860);
     }
 
     private async Task<string> GetActiveHostAsync()

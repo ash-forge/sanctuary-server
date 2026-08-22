@@ -7,7 +7,7 @@ using SanctuaryServer.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var hostStr = builder.Configuration.GetValue<string>("Sanctuary:ServerHost") ?? "100.95.198.162";
+var hostStr = builder.Configuration.GetValue<string>("Sanctuary:ServerHost") ?? "127.0.0.1";
 var port = builder.Configuration.GetValue<int>("Sanctuary:ServerPort", 5200);
 
 builder.WebHost.ConfigureKestrel(options =>
@@ -15,17 +15,21 @@ builder.WebHost.ConfigureKestrel(options =>
     // 1. Always bind to localhost for desktop apps & local tools
     options.Listen(System.Net.IPAddress.Loopback, port);
 
-    // 2. Bind strictly to the private mesh network IP (wt0 / NetBird / Tailscale)
-    if (System.Net.IPAddress.TryParse(hostStr, out var meshIp) && !meshIp.Equals(System.Net.IPAddress.Loopback))
+    // 2. Bind to configured ServerHost (0.0.0.0, mesh IP, or custom LAN IP)
+    if (hostStr == "0.0.0.0")
+    {
+        options.Listen(System.Net.IPAddress.Any, port);
+    }
+    else if (System.Net.IPAddress.TryParse(hostStr, out var configuredIp) && !configuredIp.Equals(System.Net.IPAddress.Loopback))
     {
         try
         {
-            options.Listen(meshIp, port);
-            Console.WriteLine($"[Security] Bound to private mesh interface: {meshIp}:{port}");
+            options.Listen(configuredIp, port);
+            Console.WriteLine($"[Security] Bound to configured network interface: {configuredIp}:{port}");
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[Security Warning] Could not bind to {meshIp}: {ex.Message}");
+            Console.WriteLine($"[Security Warning] Could not bind to {configuredIp}: {ex.Message}");
         }
     }
 });

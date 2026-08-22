@@ -22,9 +22,19 @@ public class SdSidecarManager
 {
     private Process? _sdProcess;
     private readonly HttpClient _http = new();
-    public string Host { get; } = "100.95.198.162";
-    public int SdPort { get; } = 7860;
-    public string ActiveModelFileName { get; private set; } = "DreamShaper8_LCM_q8_0.gguf";
+    public string Host { get; }
+    public int SdPort { get; }
+    public string ActiveModelFileName { get; private set; }
+
+    public SdSidecarManager(Microsoft.Extensions.Configuration.IConfiguration config)
+    {
+        Host = config.GetValue<string>("Sanctuary:SdServerHost") 
+            ?? config.GetValue<string>("Sanctuary:ServerHost") 
+            ?? "127.0.0.1";
+        SdPort = config.GetValue<int>("Sanctuary:SdServerPort", 7860);
+        var modelSetting = config.GetValue<string>("Sanctuary:SdModelPath");
+        ActiveModelFileName = !string.IsNullOrEmpty(modelSetting) ? Path.GetFileName(modelSetting) : "DreamShaper8_LCM_q8_0.gguf";
+    }
 
     private string SdDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),

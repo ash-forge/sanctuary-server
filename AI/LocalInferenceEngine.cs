@@ -13,9 +13,17 @@ public class LocalInferenceEngine
 {
     private Process? _llamaProcess;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(300) };
-    public string Host { get; } = "100.95.198.162";
-    public int Port { get; } = 11438;
+    public string Host { get; }
+    public int Port { get; }
     public int FallbackPort { get; } = 11436;
+
+    public LocalInferenceEngine(Microsoft.Extensions.Configuration.IConfiguration config)
+    {
+        Host = config.GetValue<string>("Sanctuary:LlamaServerHost") 
+            ?? config.GetValue<string>("Sanctuary:ServerHost") 
+            ?? "127.0.0.1";
+        Port = config.GetValue<int>("Sanctuary:LlamaServerPort", 11438);
+    }
 
     public async Task StartAsync()
     {
