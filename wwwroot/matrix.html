@@ -2,67 +2,95 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Sanctuary - Fantasy Matrix Studio</title>
+  <title>Sanctuary — Fantasy Matrix Studio</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
     :root {
-      --bg: #0b0d14;
-      --card: #151926;
-      --card-selected: #251e3e;
+      --bg: #090b10;
+      --card-bg: #121622;
+      --card-active: #221c38;
       --accent: #ec4899;
       --accent-hover: #db2777;
+      --accent-glow: rgba(236, 72, 153, 0.3);
       --border: rgba(255, 255, 255, 0.08);
       --border-active: #ec4899;
       --text: #f3f4f6;
       --text-dim: #9ca3af;
+      --text-muted: #6b7280;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background: var(--bg); color: var(--text); padding: 24px; min-height: 100vh; display: flex; flex-direction: column; }
+    
     header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
     h1 { font-size: 1.6rem; display: flex; align-items: center; gap: 10px; }
     .badge { background: rgba(236, 72, 153, 0.15); color: var(--accent); padding: 4px 10px; border-radius: 9999px; font-size: 0.8rem; border: 1px solid var(--accent); }
     .nav-links { display: flex; gap: 16px; font-size: 0.9rem; }
     .nav-links a { color: var(--text-dim); text-decoration: none; transition: color 0.2s; }
     .nav-links a:hover { color: var(--text); }
+
+    /* Top Step Bar */
+    .step-bar { display: flex; gap: 8px; margin-bottom: 24px; border-bottom: 1px solid var(--border); padding-bottom: 12px; overflow-x: auto; }
+    .step-btn { background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px; color: var(--text-dim); font-weight: 600; font-size: 0.9rem; cursor: pointer; display: flex; align-items: center; gap: 8px; white-space: nowrap; transition: all 0.2s; }
+    .step-btn:hover { background: rgba(255, 255, 255, 0.05); color: var(--text); }
+    .step-btn.active { background: var(--accent); color: white; border-color: var(--accent); box-shadow: 0 0 12px var(--accent-glow); }
+    .step-btn.completed { border-color: rgba(236, 72, 153, 0.4); color: var(--text); }
+
+    /* Main Container */
+    .studio-layout { display: grid; grid-template-columns: 1fr 340px; gap: 24px; flex: 1; align-items: start; }
     
-    .filter-bar { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
-    .filter-chip { background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border); padding: 6px 14px; border-radius: 9999px; font-size: 0.85rem; cursor: pointer; transition: all 0.2s; color: var(--text-dim); }
-    .filter-chip:hover, .filter-chip.active { background: rgba(236, 72, 153, 0.2); border-color: var(--accent); color: white; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; animation: fadeIn 0.2s ease-in-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .group-header { font-size: 1.05rem; font-weight: 700; color: #f9a8d4; margin: 20px 0 10px; display: flex; align-items: center; gap: 8px; }
+    .group-header:first-of-type { margin-top: 0; }
     
-    .section-title { font-size: 1.1rem; font-weight: 700; margin: 18px 0 10px; display: flex; align-items: center; gap: 8px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-bottom: 20px; }
     
-    .tile { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; cursor: pointer; transition: all 0.2s; user-select: none; }
-    .tile:hover { border-color: rgba(236, 72, 153, 0.4); transform: translateY(-2px); }
-    .tile.active { background: var(--card-selected); border-color: var(--border-active); box-shadow: 0 0 12px rgba(236, 72, 153, 0.25); }
-    .tile-header { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.95rem; margin-bottom: 4px; }
+    .tile { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 14px; cursor: pointer; transition: all 0.2s; user-select: none; display: flex; flex-direction: column; justify-content: space-between; min-height: 90px; }
+    .tile:hover { border-color: rgba(236, 72, 153, 0.4); transform: translateY(-2px); box-shadow: 0 4px 16px rgba(0,0,0,0.3); }
+    .tile.active { background: var(--card-active); border-color: var(--border-active); box-shadow: 0 0 14px var(--accent-glow); }
+    .tile-header { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.95rem; margin-bottom: 4px; color: var(--text); }
     .tile-desc { font-size: 0.8rem; color: var(--text-dim); line-height: 1.35; }
+
+    /* Right Sidebar - Selection Summary & Action */
+    .summary-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px; padding: 20px; position: sticky; top: 24px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
+    .summary-title { font-size: 1.1rem; font-weight: 700; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .summary-row { margin-bottom: 12px; font-size: 0.85rem; }
+    .summary-label { color: var(--accent); font-size: 0.75rem; text-transform: uppercase; font-weight: 700; margin-bottom: 2px; }
+    .summary-val { color: var(--text); font-weight: 500; background: rgba(0,0,0,0.25); padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); }
     
-    .action-bar { position: sticky; bottom: 20px; background: rgba(21, 25, 38, 0.95); backdrop-filter: blur(16px); border: 1px solid var(--border); border-radius: 14px; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; gap: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); margin-top: 24px; z-index: 10; }
-    .action-left { display: flex; align-items: center; gap: 16px; flex: 1; flex-wrap: wrap; }
-    .action-left input[type="text"] { background: rgba(0,0,0,0.4); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; color: var(--text); outline: none; font-size: 0.95rem; width: 220px; }
-    .action-left input[type="text"]:focus { border-color: var(--accent); }
-    .checkbox-label { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--text-dim); cursor: pointer; }
+    .sidebar-actions { margin-top: 20px; display: flex; flex-direction: column; gap: 10px; }
     
-    button { background: var(--accent); color: white; border: none; padding: 10px 20px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 0.95rem; transition: all 0.2s; display: flex; align-items: center; gap: 8px; }
-    button:hover { background: var(--accent-hover); transform: translateY(-1px); }
-    button.secondary { background: rgba(255, 255, 255, 0.08); color: var(--text); }
-    button.secondary:hover { background: rgba(255, 255, 255, 0.15); }
+    input[type="text"] { width: 100%; background: rgba(0,0,0,0.4); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; color: var(--text); outline: none; font-size: 0.9rem; }
+    input[type="text"]:focus { border-color: var(--accent); }
     
+    .checkbox-label { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--text-dim); cursor: pointer; user-select: none; }
+    
+    button.btn-primary { background: var(--accent); color: white; border: none; padding: 12px 20px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 0.95rem; transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
+    button.btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); box-shadow: 0 4px 14px var(--accent-glow); }
+    button.btn-secondary { background: rgba(255, 255, 255, 0.08); color: var(--text); border: 1px solid var(--border); padding: 10px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.85rem; transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
+    button.btn-secondary:hover { background: rgba(255, 255, 255, 0.15); }
+
     /* Result Modal */
     .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(8px); display: none; justify-content: center; align-items: center; z-index: 100; padding: 20px; }
-    .modal { background: var(--card); border: 1px solid var(--border-active); border-radius: 16px; width: 100%; max-width: 720px; max-height: 90vh; overflow-y: auto; padding: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.7); }
+    .modal { background: var(--card-bg); border: 1px solid var(--border-active); border-radius: 16px; width: 100%; max-width: 720px; max-height: 90vh; overflow-y: auto; padding: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.7); }
     .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
     .modal-body { display: grid; grid-template-columns: 240px 1fr; gap: 20px; }
     .avatar-preview { width: 100%; aspect-ratio: 2/3; background: #000; border-radius: 10px; object-fit: cover; border: 1px solid var(--border); }
     .card-detail { display: flex; flex-direction: column; gap: 10px; font-size: 0.9rem; }
     .detail-label { font-size: 0.75rem; color: var(--accent); font-weight: 700; text-transform: uppercase; }
     .detail-text { color: var(--text-dim); line-height: 1.4; }
+
+    @media (max-width: 900px) {
+      .studio-layout { grid-template-columns: 1fr; }
+      .modal-body { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
   <header>
-    <h1>✨ Fantasy Matrix Studio <span class="badge">Universal Companion Synthesizer</span></h1>
+    <h1>✨ Fantasy Matrix Studio <span class="badge">Universal Multi-Group Synthesizer</span></h1>
     <div class="nav-links">
       <a href="/">💬 Companion Chat</a>
       <a href="/playground.html">🧠 Raw Playground</a>
@@ -70,48 +98,74 @@
     </div>
   </header>
 
-  <div class="filter-bar">
-    <span style="font-size: 0.85rem; color: var(--text-dim); display: flex; align-items: center; margin-right: 4px;">Orientation Filter:</span>
-    <div class="filter-chip active" onclick="setFilter('all', this)">🌈 All Archetypes</div>
-    <div class="filter-chip" onclick="setFilter('otome', this)">👑 Otome & Male Romance</div>
-    <div class="filter-chip" onclick="setFilter('sapphic', this)">🌸 Sapphic & WLW</div>
-    <div class="filter-chip" onclick="setFilter('queer', this)">✨ Non-Binary & Queer</div>
-    <div class="filter-chip" onclick="setFilter('fantasy', this)">🔥 Fantasy Waifus</div>
+  <div class="step-bar">
+    <button class="step-btn active" onclick="switchTab('species')">🧬 1. Species & Archetype</button>
+    <button class="step-btn" onclick="switchTab('body')">📐 2. Body Silhouette</button>
+    <button class="step-btn" onclick="switchTab('dynamics')">💖 3. Personality Dynamic</button>
+    <button class="step-btn" onclick="switchTab('scenarios')">🗺️ 4. Encounter Scenario</button>
+    <button class="step-btn" onclick="switchTab('wardrobes')">👗 5. Wardrobe & Fashion</button>
   </div>
 
-  <main>
-    <div class="section-title">🧬 1. Species & Archetype</div>
-    <div class="grid" id="speciesGrid"></div>
+  <div class="studio-layout">
+    <!-- Left: Categorized Option Groups -->
+    <main>
+      <div id="tab-species" class="tab-content active"></div>
+      <div id="tab-body" class="tab-content"></div>
+      <div id="tab-dynamics" class="tab-content"></div>
+      <div id="tab-scenarios" class="tab-content"></div>
+      <div id="tab-wardrobes" class="tab-content"></div>
+    </main>
 
-    <div class="section-title">📐 2. Body Silhouette & Build</div>
-    <div class="grid" id="bodyGrid"></div>
+    <!-- Right: Sticky Live Summary & Synthesize Controller -->
+    <aside>
+      <div class="summary-card">
+        <div class="summary-title">
+          <span>🎨 Active Matrix</span>
+          <button class="btn-secondary" style="width: auto; padding: 4px 10px; font-size: 0.75rem;" onclick="rollRandom()">🎲 Spin</button>
+        </div>
 
-    <div class="section-title">💖 3. Personality & Intimacy Dynamic</div>
-    <div class="grid" id="dynamicGrid"></div>
+        <div class="summary-row">
+          <div class="summary-label">1. Archetype</div>
+          <div class="summary-val" id="sumSpecies">None selected</div>
+        </div>
 
-    <div class="section-title">🗺️ 4. Encounter Scenario & Setting</div>
-    <div class="grid" id="scenarioGrid"></div>
+        <div class="summary-row">
+          <div class="summary-label">2. Body Silhouette</div>
+          <div class="summary-val" id="sumBody">None selected</div>
+        </div>
 
-    <div class="section-title">👗 5. Wardrobe & Aesthetic</div>
-    <div class="grid" id="wardrobeGrid"></div>
-  </main>
+        <div class="summary-row">
+          <div class="summary-label">3. Personality Dynamic</div>
+          <div class="summary-val" id="sumDynamic">None selected</div>
+        </div>
 
-  <div class="action-bar">
-    <div class="action-left">
-      <button class="secondary" onclick="rollRandom()">🎲 Random Spin</button>
-      <input type="text" id="customName" placeholder="Companion Name (Optional)">
-      <label class="checkbox-label">
-        <input type="checkbox" id="genPortrait" checked> Auto-Generate SD Portrait
-      </label>
-    </div>
-    <button id="buildBtn" onclick="buildCompanion()">⚡ Synthesize Companion</button>
+        <div class="summary-row">
+          <div class="summary-label">4. Encounter Scenario</div>
+          <div class="summary-val" id="sumScenario">None selected</div>
+        </div>
+
+        <div class="summary-row">
+          <div class="summary-label">5. Wardrobe</div>
+          <div class="summary-val" id="sumWardrobe">None selected</div>
+        </div>
+
+        <div class="sidebar-actions">
+          <input type="text" id="customName" placeholder="Custom Companion Name (Optional)">
+          <label class="checkbox-label">
+            <input type="checkbox" id="genPortrait" checked> Auto-Generate SD Portrait
+          </label>
+          <button class="btn-primary" id="buildBtn" onclick="buildCompanion()">⚡ Synthesize Companion</button>
+        </div>
+      </div>
+    </aside>
   </div>
 
+  <!-- Synthesized Companion Result Modal -->
   <div class="modal-overlay" id="modalOverlay">
     <div class="modal">
       <div class="modal-header">
         <h2 id="modalTitle">Synthesized Companion</h2>
-        <button class="secondary" style="padding: 6px 12px;" onclick="closeModal()">✕</button>
+        <button class="btn-secondary" style="width: auto; padding: 4px 10px;" onclick="closeModal()">✕</button>
       </div>
       <div class="modal-body">
         <div>
@@ -131,7 +185,7 @@
             <div id="modalFirstMsg" class="detail-text" style="font-style: italic; background: rgba(0,0,0,0.3); padding: 10px; border-radius: 8px;"></div>
           </div>
           <div style="margin-top: 12px; display: flex; gap: 10px;">
-            <a id="chatLink" href="/" style="flex: 1;"><button style="width: 100%;">💬 Open in Sanctuary Chat</button></a>
+            <a id="chatLink" href="/" style="flex: 1;"><button class="btn-primary" style="width: 100%;">💬 Open in Sanctuary Chat</button></a>
           </div>
         </div>
       </div>
@@ -140,7 +194,6 @@
 
   <script>
     let matrixData = {};
-    let activeFilter = 'all';
     let selected = {
       speciesId: '',
       bodyTypeId: '',
@@ -149,66 +202,90 @@
       wardrobeId: ''
     };
 
-    const filterTags = {
-      otome: ['cold_duke', 'loyal_knight', 'elven_mage', 'golden_boy', 'soft_barista', 'shadow_king', 'gentle_bear', 'broad_masculine', 'lean_athletic_male', 'carried_in_rain', 'duke_library', 'doting_duke', 'aristocratic_tailcoat', 'unbuttoned_linen'],
-      sapphic: ['sapphic_knight', 'cottagecore_witch', 'cottagecore_greenhouse', 'sapphic_tender', 'cottagecore_apron', 'dryad_elf', 'neko', 'kitsune', 'sheer_nightgown'],
-      queer: ['ethereal_bishie', 'futa', 'enby_celestial', 'genderfluid_fey', 'trans_masc_prince', 'trans_femme_goddess', 'pastel_twink', 'lithe_androgynous', 'pride_rooftop', 'dressing_room_swap', 'affirming_devoted', 'pride_denim_jacket', 'celestial_aether_robes'],
-      fantasy: ['kitsune', 'neko', 'seraphim', 'vampire', 'succubus', 'dragon', 'valkyrie', 'darkelf', 'android', 'mermaid', 'wolfgirl', 'bunnygirl', 'goth_doll', 'tomboy', 'goth', 'hourglass', 'thicc', 'compact_futa', 'voluptuous_futa']
-    };
-
     async function init() {
       try {
         const res = await fetch('/api/fantasy-matrix');
         matrixData = await res.json();
-        renderGrids();
+        renderTabContents();
         rollRandom();
       } catch (err) {
         console.error("Failed to load matrix data:", err);
       }
     }
 
-    function setFilter(filter, el) {
-      activeFilter = filter;
-      document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
-      el.classList.add('active');
-      renderGrids();
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.step-btn').forEach(btn => btn.classList.remove('active'));
+
+      const targetTab = document.getElementById('tab-' + tabName);
+      if (targetTab) targetTab.classList.add('active');
+
+      const activeBtn = Array.from(document.querySelectorAll('.step-btn')).find(b => b.getAttribute('onclick').includes(tabName));
+      if (activeBtn) activeBtn.classList.add('active');
     }
 
-    function isVisible(itemId) {
-      if (activeFilter === 'all') return true;
-      const allowed = filterTags[activeFilter] || [];
-      return allowed.includes(itemId);
+    function renderTabContents() {
+      renderGroupedSection('tab-species', matrixData.species, 'speciesId', item => `${item.icon} ${item.name}`, item => item.description);
+      renderGroupedSection('tab-body', matrixData.bodyTypes, 'bodyTypeId', item => item.name, item => item.description);
+      renderGroupedSection('tab-dynamics', matrixData.dynamics, 'dynamicId', item => item.name, item => item.description);
+      renderGroupedSection('tab-scenarios', matrixData.scenarios, 'scenarioId', item => item.title, item => `${item.setting} — ${item.category}`);
+      renderGroupedSection('tab-wardrobes', matrixData.wardrobes, 'wardrobeId', item => item.name, item => item.category);
     }
 
-    function renderGrids() {
-      renderCategory('speciesGrid', matrixData.species, 'speciesId', item => `${item.icon} ${item.name}`, item => item.description);
-      renderCategory('bodyGrid', matrixData.bodyTypes, 'bodyTypeId', item => item.name, item => item.description);
-      renderCategory('dynamicGrid', matrixData.dynamics, 'dynamicId', item => item.name, item => item.description);
-      renderCategory('scenarioGrid', matrixData.scenarios, 'scenarioId', item => item.title, item => item.setting);
-      renderCategory('wardrobeGrid', matrixData.wardrobes, 'wardrobeId', item => item.name, item => item.category);
-    }
-
-    function renderCategory(containerId, items, selectKey, titleFn, descFn) {
+    function renderGroupedSection(containerId, items, selectKey, titleFn, descFn) {
       const container = document.getElementById(containerId);
       container.innerHTML = '';
-      
-      const filtered = items.filter(it => isVisible(it.id));
-      const displayItems = filtered.length > 0 ? filtered : items;
 
-      displayItems.forEach((item) => {
-        const tile = document.createElement('div');
-        tile.className = 'tile' + (selected[selectKey] === item.id ? ' active' : '');
-        tile.onclick = () => {
-          selected[selectKey] = item.id;
-          document.querySelectorAll(`#${containerId} .tile`).forEach(t => t.classList.remove('active'));
-          tile.classList.add('active');
-        };
-        tile.innerHTML = `
-          <div class="tile-header">${titleFn(item)}</div>
-          <div class="tile-desc">${descFn(item)}</div>
-        `;
-        container.appendChild(tile);
+      // Group items by item.group
+      const groups = {};
+      items.forEach(item => {
+        const grp = item.group || 'General';
+        if (!groups[grp]) groups[grp] = [];
+        groups[grp].push(item);
       });
+
+      for (const [groupName, groupItems] of Object.entries(groups)) {
+        const grpHeader = document.createElement('div');
+        grpHeader.className = 'group-header';
+        grpHeader.innerHTML = `<span>${groupName}</span> <span style="font-size: 0.75rem; background: rgba(255,255,255,0.06); padding: 2px 8px; border-radius: 999px; color: var(--text-dim);">${groupItems.length}</span>`;
+        container.appendChild(grpHeader);
+
+        const grid = document.createElement('div');
+        grid.className = 'grid';
+
+        groupItems.forEach(item => {
+          const tile = document.createElement('div');
+          tile.className = 'tile' + (selected[selectKey] === item.id ? ' active' : '');
+          tile.id = `tile-${item.id}`;
+          tile.onclick = () => {
+            selected[selectKey] = item.id;
+            document.querySelectorAll(`#${containerId} .tile`).forEach(t => t.classList.remove('active'));
+            tile.classList.add('active');
+            updateSummary();
+          };
+          tile.innerHTML = `
+            <div class="tile-header">${titleFn(item)}</div>
+            <div class="tile-desc">${descFn(item)}</div>
+          `;
+          grid.appendChild(tile);
+        });
+
+        container.appendChild(grid);
+      }
+    }
+
+    function updateSummary() {
+      const sp = matrixData.species?.find(x => x.id === selected.speciesId);
+      const bd = matrixData.bodyTypes?.find(x => x.id === selected.bodyTypeId);
+      const dy = matrixData.dynamics?.find(x => x.id === selected.dynamicId);
+      const sc = matrixData.scenarios?.find(x => x.id === selected.scenarioId);
+      const wd = matrixData.wardrobes?.find(x => x.id === selected.wardrobeId);
+
+      document.getElementById('sumSpecies').innerText = sp ? `${sp.icon} ${sp.name}` : 'None';
+      document.getElementById('sumBody').innerText = bd ? bd.name : 'None';
+      document.getElementById('sumDynamic').innerText = dy ? dy.name : 'None';
+      document.getElementById('sumScenario').innerText = sc ? sc.title : 'None';
+      document.getElementById('sumWardrobe').innerText = wd ? wd.name : 'None';
     }
 
     async function rollRandom() {
@@ -221,7 +298,9 @@
         selected.dynamicId = roll.dynamicId;
         selected.wardrobeId = roll.wardrobeId;
         document.getElementById('customName').placeholder = roll.suggestedName;
-        renderGrids();
+
+        renderTabContents();
+        updateSummary();
       } catch (err) {
         console.error("Roll failed:", err);
       }
