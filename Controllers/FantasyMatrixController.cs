@@ -14,7 +14,8 @@ public record BuildFantasyDto(
     string? ScenarioId,
     string? DynamicId,
     string? WardrobeId,
-    string? CustomName
+    string? CustomName,
+    bool GeneratePortrait = true
 );
 
 [ApiController]
@@ -23,11 +24,13 @@ public class FantasyMatrixController : ControllerBase
 {
     private readonly Database _db;
     private readonly LocalInferenceEngine _ai;
+    private readonly SdImageGenerator _sd;
 
-    public FantasyMatrixController(Database db, LocalInferenceEngine ai)
+    public FantasyMatrixController(Database db, LocalInferenceEngine ai, SdImageGenerator sd)
     {
         _db = db;
         _ai = ai;
+        _sd = sd;
     }
 
     [HttpGet]
@@ -40,6 +43,27 @@ public class FantasyMatrixController : ControllerBase
             scenarios = FantasyMatrix.Scenarios,
             dynamics = FantasyMatrix.Dynamics,
             wardrobes = FantasyMatrix.Wardrobes
+        });
+    }
+
+    [HttpGet("roll")]
+    public IActionResult RollRandom()
+    {
+        var rand = new Random();
+        var species = FantasyMatrix.SpeciesList[rand.Next(FantasyMatrix.SpeciesList.Count)];
+        var bodyType = FantasyMatrix.BodyTypes[rand.Next(FantasyMatrix.BodyTypes.Count)];
+        var scenario = FantasyMatrix.Scenarios[rand.Next(FantasyMatrix.Scenarios.Count)];
+        var dynamic = FantasyMatrix.Dynamics[rand.Next(FantasyMatrix.Dynamics.Count)];
+        var wardrobe = FantasyMatrix.Wardrobes[rand.Next(FantasyMatrix.Wardrobes.Count)];
+
+        return Ok(new
+        {
+            speciesId = species.Id,
+            bodyTypeId = bodyType.Id,
+            scenarioId = scenario.Id,
+            dynamicId = dynamic.Id,
+            wardrobeId = wardrobe.Id,
+            suggestedName = species.Name.Split(' ')[0]
         });
     }
 
@@ -63,6 +87,20 @@ public class FantasyMatrixController : ControllerBase
         card.VisualAnchor = $"{species.VisualTags}, {bodyType.VisualTags}, {wardrobe.VisualTags}, masterpiece, photorealistic";
         card.VoiceModel = species.DefaultVoice;
         card.Scenario = scenario.StarterPrompt;
+
+        if (dto.GeneratePortrait && await _sd.IsSdAvailableAsync())
+        {
+            try
+            {
+                var (imgUrl, _) = await _sd.GenerateImageAsync(card.VisualAnchor);
+                if (!string.IsNullOrEmpty(imgUrl))
+                {
+                    card.AvatarPath = imgUrl;
+                }
+            }
+            catch { }
+        }
+
         await _db.SaveCard(card);
 
         return Ok(new { ok = true, card });
@@ -87,6 +125,20 @@ public class FantasyMatrixController : ControllerBase
         card.VisualAnchor = $"{species.VisualTags}, {bodyType.VisualTags}, {wardrobe.VisualTags}, masterpiece, photorealistic";
         card.VoiceModel = species.DefaultVoice;
         card.Scenario = scenario.StarterPrompt;
+
+        if (await _sd.IsSdAvailableAsync())
+        {
+            try
+            {
+                var (imgUrl, _) = await _sd.GenerateImageAsync(card.VisualAnchor);
+                if (!string.IsNullOrEmpty(imgUrl))
+                {
+                    card.AvatarPath = imgUrl;
+                }
+            }
+            catch { }
+        }
+
         await _db.SaveCard(card);
 
         return Ok(new { ok = true, card });
