@@ -10,11 +10,19 @@ namespace SanctuaryServer.Controllers;
 
 public record BuildFantasyDto(
     string? SpeciesId,
+    string? CustomSpecies,
     string? BodyTypeId,
+    string? CustomBody,
     string? ScenarioId,
+    string? CustomScenario,
     string? DynamicId,
+    string? CustomDynamic,
     string? WardrobeId,
+    string? CustomWardrobe,
     string? CustomName,
+    string? FreeformLore,
+    string? ArtStyle,
+    string? CustomVoice,
     bool GeneratePortrait = true
 );
 
@@ -76,17 +84,41 @@ public class FantasyMatrixController : ControllerBase
         var dynamic = FantasyMatrix.Dynamics.FirstOrDefault(x => x.Id == dto.DynamicId) ?? FantasyMatrix.Dynamics[0];
         var wardrobe = FantasyMatrix.Wardrobes.FirstOrDefault(x => x.Id == dto.WardrobeId) ?? FantasyMatrix.Wardrobes[0];
 
-        var name = string.IsNullOrWhiteSpace(dto.CustomName) ? $"{species.Name.Split(' ')[0]}" : dto.CustomName.Trim();
+        // Resolve Presets vs Custom Write-Ins
+        var speciesName = !string.IsNullOrWhiteSpace(dto.CustomSpecies) ? dto.CustomSpecies.Trim() : species.Name;
+        var bodyDesc = !string.IsNullOrWhiteSpace(dto.CustomBody) ? dto.CustomBody.Trim() : $"{bodyType.Name} ({bodyType.Description})";
+        var dynamicDesc = !string.IsNullOrWhiteSpace(dto.CustomDynamic) ? dto.CustomDynamic.Trim() : $"{dynamic.Name} ({dynamic.Description})";
+        var scenarioText = !string.IsNullOrWhiteSpace(dto.CustomScenario) ? dto.CustomScenario.Trim() : scenario.StarterPrompt;
+        var wardrobeText = !string.IsNullOrWhiteSpace(dto.CustomWardrobe) ? dto.CustomWardrobe.Trim() : wardrobe.Name;
+        var name = string.IsNullOrWhiteSpace(dto.CustomName) ? $"{speciesName.Split(' ')[0]}" : dto.CustomName.Trim();
 
-        var cardConcept = $"{name} is a {species.Name} with a {bodyType.Name} body ({bodyType.Description}). Her personality is {dynamic.Name} ({dynamic.Description}). She is currently wearing {wardrobe.Name} in this scenario: {scenario.StarterPrompt}";
+        var cardConcept = $"{name} is a {speciesName} with a {bodyDesc}. Personality & Dynamic: {dynamicDesc}. Currently wearing {wardrobeText} in this scenario: {scenarioText}";
+
+        if (!string.IsNullOrWhiteSpace(dto.FreeformLore))
+        {
+            cardConcept += $" Custom Lore & Specific Nuances: {dto.FreeformLore.Trim()}";
+        }
 
         var generator = new FantasyCompanionGenerator(_ai, _db);
         var card = await generator.GenerateFantasyCardAsync(cardConcept);
 
-        // Enhance visual anchor with exact matrix tags
-        card.VisualAnchor = $"{species.VisualTags}, {bodyType.VisualTags}, {wardrobe.VisualTags}, masterpiece, photorealistic";
-        card.VoiceModel = species.DefaultVoice;
-        card.Scenario = scenario.StarterPrompt;
+        // Resolve Art Style
+        var styleTags = dto.ArtStyle?.ToLower() switch
+        {
+            "photo" => "photorealistic, raw 35mm photo, 8k resolution, realistic soft lighting, highly detailed skin",
+            "cyberpunk" => "cyberpunk neon aesthetic, volumetric lighting, futuristic city reflections, cinematic lighting",
+            "gothic" => "gothic oil painting, dramatic chiaroscuro lighting, moody romantic atmosphere, fine detail",
+            "watercolor" => "soft watercolor illustration, pastel tones, gentle brushstrokes, dreamlike aesthetic",
+            _ => "masterpiece anime illustration, aesthetic poster art, vibrant colors, detailed line art"
+        };
+
+        var speciesTags = !string.IsNullOrWhiteSpace(dto.CustomSpecies) ? dto.CustomSpecies.Trim() : species.VisualTags;
+        var bodyTags = !string.IsNullOrWhiteSpace(dto.CustomBody) ? dto.CustomBody.Trim() : bodyType.VisualTags;
+        var wardrobeTags = !string.IsNullOrWhiteSpace(dto.CustomWardrobe) ? dto.CustomWardrobe.Trim() : wardrobe.VisualTags;
+
+        card.VisualAnchor = $"{speciesTags}, {bodyTags}, {wardrobeTags}, {styleTags}";
+        card.VoiceModel = !string.IsNullOrWhiteSpace(dto.CustomVoice) ? dto.CustomVoice.Trim() : species.DefaultVoice;
+        card.Scenario = scenarioText;
 
         if (dto.GeneratePortrait && await _sd.IsSdAvailableAsync())
         {
@@ -122,7 +154,7 @@ public class FantasyMatrixController : ControllerBase
         var generator = new FantasyCompanionGenerator(_ai, _db);
         var card = await generator.GenerateFantasyCardAsync(cardConcept);
 
-        card.VisualAnchor = $"{species.VisualTags}, {bodyType.VisualTags}, {wardrobe.VisualTags}, masterpiece, photorealistic";
+        card.VisualAnchor = $"{species.VisualTags}, {bodyType.VisualTags}, {wardrobe.VisualTags}, masterpiece anime illustration, aesthetic poster art, photorealistic";
         card.VoiceModel = species.DefaultVoice;
         card.Scenario = scenario.StarterPrompt;
 
