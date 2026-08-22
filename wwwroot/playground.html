@@ -148,10 +148,30 @@
       const temp = parseFloat(document.getElementById('temp').value);
       const top_p = parseFloat(document.getElementById('topp').value);
 
-      document.getElementById('sendBtn').disabled = true;
-
       try {
-        const res = await fetch('http://127.0.0.1:11438/v1/chat/completions', {
+        // 1. Try local Sanctuary Server API proxy (bypasses browser CORS & works on tablet seamlessly)
+        const proxyRes = await fetch('/api/chat/raw', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemPrompt: sys,
+            userPrompt: text,
+            temperature: temp,
+            topP: top_p
+          })
+        });
+
+        if (proxyRes.ok) {
+          const proxyData = await proxyRes.json();
+          const reply = proxyData.reply;
+          modelDiv.textContent = reply;
+          history.push({ role: 'assistant', content: reply });
+          return;
+        }
+
+        // 2. Direct fallback to llama-server on current host
+        const host = window.location.hostname || '127.0.0.1';
+        const res = await fetch(`http://${host}:11438/v1/chat/completions`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

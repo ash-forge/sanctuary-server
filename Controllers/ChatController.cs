@@ -13,6 +13,7 @@ using SanctuaryServer.Models;
 namespace SanctuaryServer.Controllers;
 
 public record SendMessageRequest(string ConversationId, string CardId, string Message, string? MessageUuid);
+public record RawChatRequest(string SystemPrompt, string UserPrompt, double Temperature = 0.8, double TopP = 0.95);
 
 [ApiController]
 [Route("api/chat")]
@@ -58,6 +59,13 @@ public class ChatController : ControllerBase
     {
         await _db.ResetChat(cardId);
         return Ok(new { ok = true, message = $"Conversation for {cardId} has been reset to its initial prompt." });
+    }
+
+    [HttpPost("raw")]
+    public async Task<IActionResult> RawChat([FromBody] RawChatRequest req)
+    {
+        var reply = await _ai.GenerateResponseAsync(req.SystemPrompt, req.UserPrompt);
+        return Ok(new { reply });
     }
 
     [HttpPost("send")]
