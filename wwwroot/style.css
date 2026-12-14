@@ -18,6 +18,31 @@
     box-sizing: border-box;
     margin: 0;
     padding: 0;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(236, 72, 153, 0.5) rgba(22, 27, 38, 0.6);
+}
+
+/* Custom Theme-Matched Scrollbars */
+::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+}
+::-webkit-scrollbar-track {
+    background: rgba(22, 27, 38, 0.7);
+    border-radius: 8px;
+}
+::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, rgba(236, 72, 153, 0.6), rgba(139, 92, 246, 0.8));
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    transition: all 0.2s ease-in-out;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, #ec4899, #8b5cf6);
+    box-shadow: 0 0 10px rgba(236, 72, 153, 0.6);
+}
+::-webkit-scrollbar-corner {
+    background: transparent;
 }
 
 body {

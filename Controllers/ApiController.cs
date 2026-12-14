@@ -88,16 +88,85 @@ public class ApiController : ControllerBase
         return Ok(new { ok = true, card });
     }
 
-    [HttpPost("cards/import-json")]
-    public async Task<IActionResult> ImportCardJson([FromBody] System.Text.Json.JsonElement payload)
+    [HttpDelete("cards/{id}")]
+    public async Task<IActionResult> DeleteCard(string id)
     {
-        var rawJson = payload.GetRawText();
-        var card = await TavernImportEngine.ImportFromJsonAsync(rawJson, _db);
-        if (card != null)
+        var success = await _db.DeleteCard(id);
+        return Ok(new { ok = success, message = success ? "Card deleted successfully." : "Card not found." });
+    }
+
+    [HttpPost("cards/{id}/clone")]
+    public async Task<IActionResult> CloneCard(string id)
+    {
+        var clone = await _db.CloneCard(id);
+        if (clone != null)
         {
-            return Ok(new { ok = true, card });
+            return Ok(new { ok = true, card = clone });
         }
-        return BadRequest(new { ok = false, error = "Failed to parse character card JSON." });
+        return NotFound(new { ok = false, error = "Card not found." });
+    }
+
+    [HttpGet("cards/{id}/export-json")]
+    public async Task<IActionResult> ExportCardJson(string id)
+    {
+        var card = await _db.GetCard(id);
+        if (card == null) return NotFound(new { ok = false, error = "Card not found." });
+
+        var tavernV2 = new
+        {
+            spec = "chara_card_v2",
+            spec_version = "2.0",
+            data = new
+            {
+                name = card.Name,
+                description = card.Description,
+                personality = card.Personality,
+                scenario = card.Scenario,
+                first_mes = card.FirstMsg,
+                mes_example = card.MesExample ?? "",
+                creator_notes = "Exported from Sanctuary Sovereign Studio",
+                system_prompt = "",
+                post_history_instructions = "",
+                tags = new[] { "Sanctuary", "Companion" },
+                creator = "Sanctuary Server",
+                character_version = "1.0",
+                alternate_greetings = Array.Empty<string>(),
+                extensions = new
+                {
+                    visual_anchor = card.VisualAnchor,
+                    voice_model = card.VoiceModel
+                }
+            }
+        };
+
+        var jsonBytes = System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(tavernV2, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        return File(jsonBytes, "application/json", $"{card.Name.Replace(" ", "_")}_TavernV2.json");
+    }
+
+    [HttpGet("database/stats")]
+    public async Task<IActionResult> GetDatabaseStats()
+    {
+        var stats = await _db.GetDatabaseStats();
+        return Ok(new { ok = true, stats });
+    }
+
+    [HttpGet("database/table/{tableName}")]
+    public async Task<IActionResult> GetTableData(string tableName, [FromQuery] int limit = 100, [FromQuery] int offset = 0)
+    {
+        var rows = await _db.GetTableRows(tableName, limit, offset);
+        return Ok(new { ok = true, table = tableName, count = rows.Count, rows });
+    }
+
+    [HttpGet("database/backup")]
+    public IActionResult DownloadDatabaseBackup()
+    {
+        var appData = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SanctuaryServer");
+        var dbPath = System.IO.Path.Combine(appData, "sanctuary.db");
+
+        if (!System.IO.File.Exists(dbPath)) return NotFound("Database file not found.");
+
+        var stream = System.IO.File.OpenRead(dbPath);
+        return File(stream, "application/octet-stream", $"sanctuary_backup_{DateTime.UtcNow:yyyyMMdd_HHmmss}.db");
     }
 
     public record GenerateFantasyRequestDto(string Concept);

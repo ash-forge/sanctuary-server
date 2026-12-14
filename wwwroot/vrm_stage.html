@@ -32,7 +32,7 @@
     <script>
         let scene, camera, renderer, avatarGroup, eyeLeft, eyeRight, mouth, hairGroup;
         let activePose = "idle";
-        let serverUrl = window.location.origin.includes('file') ? 'http://100.95.198.162:5200' : window.location.origin;
+        let serverUrl = window.location.origin.includes('file') ? 'http://127.0.0.1:5200' : window.location.origin;
 
         function initStage() {
             const canvas = document.getElementById('vrmCanvas');

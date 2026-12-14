@@ -19,6 +19,10 @@ public record BuildFantasyDto(
     string? CustomDynamic,
     string? WardrobeId,
     string? CustomWardrobe,
+    string? BondChemistryId,
+    string? CustomBondChemistry,
+    string? MemorySeed,
+    string? SoundscapeId,
     string? CustomName,
     string? FreeformLore,
     string? ArtStyle,
@@ -50,7 +54,10 @@ public class FantasyMatrixController : ControllerBase
             bodyTypes = FantasyMatrix.BodyTypes,
             scenarios = FantasyMatrix.Scenarios,
             dynamics = FantasyMatrix.Dynamics,
-            wardrobes = FantasyMatrix.Wardrobes
+            wardrobes = FantasyMatrix.Wardrobes,
+            bondChemistries = FantasyMatrix.BondChemistries,
+            soundscapes = FantasyMatrix.Soundscapes,
+            voices = FantasyMatrix.Voices
         });
     }
 
@@ -63,6 +70,8 @@ public class FantasyMatrixController : ControllerBase
         var scenario = FantasyMatrix.Scenarios[rand.Next(FantasyMatrix.Scenarios.Count)];
         var dynamic = FantasyMatrix.Dynamics[rand.Next(FantasyMatrix.Dynamics.Count)];
         var wardrobe = FantasyMatrix.Wardrobes[rand.Next(FantasyMatrix.Wardrobes.Count)];
+        var bond = FantasyMatrix.BondChemistries[rand.Next(FantasyMatrix.BondChemistries.Count)];
+        var soundscape = FantasyMatrix.Soundscapes[rand.Next(FantasyMatrix.Soundscapes.Count)];
 
         return Ok(new
         {
@@ -71,6 +80,8 @@ public class FantasyMatrixController : ControllerBase
             scenarioId = scenario.Id,
             dynamicId = dynamic.Id,
             wardrobeId = wardrobe.Id,
+            bondChemistryId = bond.Id,
+            soundscapeId = soundscape.Id,
             suggestedName = species.Name.Split(' ')[0]
         });
     }
@@ -83,16 +94,23 @@ public class FantasyMatrixController : ControllerBase
         var scenario = FantasyMatrix.Scenarios.FirstOrDefault(x => x.Id == dto.ScenarioId) ?? FantasyMatrix.Scenarios[0];
         var dynamic = FantasyMatrix.Dynamics.FirstOrDefault(x => x.Id == dto.DynamicId) ?? FantasyMatrix.Dynamics[0];
         var wardrobe = FantasyMatrix.Wardrobes.FirstOrDefault(x => x.Id == dto.WardrobeId) ?? FantasyMatrix.Wardrobes[0];
+        var bond = FantasyMatrix.BondChemistries.FirstOrDefault(x => x.Id == dto.BondChemistryId) ?? FantasyMatrix.BondChemistries[0];
 
         // Resolve Presets vs Custom Write-Ins
         var speciesName = !string.IsNullOrWhiteSpace(dto.CustomSpecies) ? dto.CustomSpecies.Trim() : species.Name;
         var bodyDesc = !string.IsNullOrWhiteSpace(dto.CustomBody) ? dto.CustomBody.Trim() : $"{bodyType.Name} ({bodyType.Description})";
         var dynamicDesc = !string.IsNullOrWhiteSpace(dto.CustomDynamic) ? dto.CustomDynamic.Trim() : $"{dynamic.Name} ({dynamic.Description})";
+        var bondDesc = !string.IsNullOrWhiteSpace(dto.CustomBondChemistry) ? dto.CustomBondChemistry.Trim() : $"{bond.Name}: {bond.Description}";
         var scenarioText = !string.IsNullOrWhiteSpace(dto.CustomScenario) ? dto.CustomScenario.Trim() : scenario.StarterPrompt;
         var wardrobeText = !string.IsNullOrWhiteSpace(dto.CustomWardrobe) ? dto.CustomWardrobe.Trim() : wardrobe.Name;
         var name = string.IsNullOrWhiteSpace(dto.CustomName) ? $"{speciesName.Split(' ')[0]}" : dto.CustomName.Trim();
 
-        var cardConcept = $"{name} is a {speciesName} with a {bodyDesc}. Personality & Dynamic: {dynamicDesc}. Currently wearing {wardrobeText} in this scenario: {scenarioText}";
+        var cardConcept = $"{name} is a {speciesName} with a {bodyDesc}. Personality & Dynamic: {dynamicDesc}. Bond Resonance: {bondDesc}. Currently wearing {wardrobeText} in this scenario: {scenarioText}";
+
+        if (!string.IsNullOrWhiteSpace(dto.MemorySeed))
+        {
+            cardConcept += $" Shared Past Memory & Inside History: {dto.MemorySeed.Trim()}";
+        }
 
         if (!string.IsNullOrWhiteSpace(dto.FreeformLore))
         {
@@ -119,6 +137,19 @@ public class FantasyMatrixController : ControllerBase
         card.VisualAnchor = $"{speciesTags}, {bodyTags}, {wardrobeTags}, {styleTags}";
         card.VoiceModel = !string.IsNullOrWhiteSpace(dto.CustomVoice) ? dto.CustomVoice.Trim() : species.DefaultVoice;
         card.Scenario = scenarioText;
+
+        // Save Memory Seed into SQLite Lorebook database
+        if (!string.IsNullOrWhiteSpace(dto.MemorySeed))
+        {
+            await _db.SaveLorebook(new LorebookEntry
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                CardId = card.Id,
+                Keywords = new List<string> { name, "memory", "past", "history", "remember" },
+                Content = $"[Shared Past History]: {dto.MemorySeed.Trim()}",
+                Enabled = true
+            });
+        }
 
         if (dto.GeneratePortrait && await _sd.IsSdAvailableAsync())
         {

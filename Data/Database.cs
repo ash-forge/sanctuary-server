@@ -480,6 +480,100 @@ public class Database
         cmd.ExecuteNonQuery();
     });
 
+    public Task<bool> DeleteCard(string id) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            DELETE FROM character_cards WHERE id = $id;
+            DELETE FROM memories WHERE card_id = $id;
+            DELETE FROM partner_diaries WHERE card_id = $id;
+            DELETE FROM love_notes WHERE card_id = $id;
+            DELETE FROM gallery_items WHERE card_id = $id;
+            DELETE FROM calendar_events WHERE card_id = $id;
+            DELETE FROM conversations WHERE card_id = $id;
+            """;
+        cmd.Parameters.AddWithValue("$id", id);
+        int rows = cmd.ExecuteNonQuery();
+        return rows > 0;
+    });
+
+    public Task<Models.CharacterCard?> CloneCard(string id) => Task.Run(async () =>
+    {
+        var original = await GetCard(id);
+        if (original == null) return null;
+
+        var clone = new Models.CharacterCard
+        {
+            Id = $"card_{Guid.NewGuid().ToString("N")[..8]}",
+            Name = $"{original.Name} (Copy)",
+            Tagline = original.Tagline,
+            Description = original.Description,
+            Personality = original.Personality,
+            Scenario = original.Scenario,
+            FirstMsg = original.FirstMsg,
+            AvatarPath = original.AvatarPath,
+            VisualAnchor = original.VisualAnchor,
+            VoiceModel = original.VoiceModel
+        };
+
+        await SaveCard(clone);
+        return clone;
+    });
+
+    public Task<Dictionary<string, int>> GetDatabaseStats() => Task.Run(() =>
+    {
+        var stats = new Dictionary<string, int>();
+        using var conn = Open();
+        var tables = new[] { "character_cards", "memories", "conversations", "messages", "partner_diaries", "love_notes", "gallery_items", "group_chats" };
+
+        foreach (var t in tables)
+        {
+            try
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = $"SELECT COUNT(*) FROM {t}";
+                var count = Convert.ToInt32(cmd.ExecuteScalar());
+                stats[t] = count;
+            }
+            catch
+            {
+                stats[t] = 0;
+            }
+        }
+        return stats;
+    });
+
+    public Task<List<Dictionary<string, object?>>> GetTableRows(string tableName, int limit = 100, int offset = 0) => Task.Run(() =>
+    {
+        var list = new List<Dictionary<string, object?>>();
+        using var conn = Open();
+        
+        // Sanitize table name against known tables
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "character_cards", "memories", "conversations", "messages", "partner_diaries", "love_notes", "gallery_items", "group_chats", "server_settings", "calendar_events", "user_profiles"
+        };
+        if (!allowed.Contains(tableName)) return list;
+
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT * FROM {tableName} LIMIT $lim OFFSET $off";
+        cmd.Parameters.AddWithValue("$lim", limit);
+        cmd.Parameters.AddWithValue("$off", offset);
+
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var row = new Dictionary<string, object?>();
+            for (int i = 0; i < r.FieldCount; i++)
+            {
+                row[r.GetName(i)] = r.IsDBNull(i) ? null : r.GetValue(i);
+            }
+            list.Add(row);
+        }
+        return list;
+    });
+
     public Task<List<object>> GetMessages(string conversationId, int limit = 50) => Task.Run(() =>
     {
         var list = new List<object>();

@@ -18,7 +18,38 @@
       --text-dim: #9ca3af;
       --text-muted: #6b7280;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    * { 
+      box-sizing: border-box; 
+      margin: 0; 
+      padding: 0; 
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; 
+      scrollbar-width: thin;
+      scrollbar-color: rgba(236, 72, 153, 0.5) rgba(18, 22, 34, 0.6);
+    }
+    
+    /* Custom Theme-Matched Scrollbars */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(18, 22, 34, 0.7);
+      border-radius: 8px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: linear-gradient(180deg, rgba(236, 72, 153, 0.6), rgba(219, 39, 119, 0.8));
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      transition: all 0.2s ease-in-out;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: linear-gradient(180deg, #ec4899, #db2777);
+      box-shadow: 0 0 10px rgba(236, 72, 153, 0.6);
+    }
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
     body { background: var(--bg); color: var(--text); padding: 24px; min-height: 100vh; display: flex; flex-direction: column; }
     
     header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
@@ -30,12 +61,12 @@
 
     /* Top Step Bar */
     .step-bar { display: flex; gap: 8px; margin-bottom: 24px; border-bottom: 1px solid var(--border); padding-bottom: 12px; overflow-x: auto; }
-    .step-btn { background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px; color: var(--text-dim); font-weight: 600; font-size: 0.9rem; cursor: pointer; display: flex; align-items: center; gap: 8px; white-space: nowrap; transition: all 0.2s; }
+    .step-btn { background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; color: var(--text-dim); font-weight: 600; font-size: 0.85rem; cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap; transition: all 0.2s; }
     .step-btn:hover { background: rgba(255, 255, 255, 0.05); color: var(--text); }
     .step-btn.active { background: var(--accent); color: white; border-color: var(--accent); box-shadow: 0 0 12px var(--accent-glow); }
 
     /* Main Container */
-    .studio-layout { display: grid; grid-template-columns: 1fr 350px; gap: 24px; flex: 1; align-items: start; }
+    .studio-layout { display: grid; grid-template-columns: 1fr 360px; gap: 24px; flex: 1; align-items: start; }
     
     .tab-content { display: none; }
     .tab-content.active { display: block; animation: fadeIn 0.2s ease-in-out; }
@@ -62,15 +93,23 @@
     .style-chip { background: rgba(0,0,0,0.3); border: 1px solid var(--border); padding: 6px 14px; border-radius: 8px; font-size: 0.85rem; cursor: pointer; color: var(--text-dim); transition: all 0.2s; }
     .style-chip:hover, .style-chip.active { background: rgba(236, 72, 153, 0.2); border-color: var(--accent); color: white; }
 
+    /* Voice Tile */
+    .voice-tile { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 14px; cursor: pointer; transition: all 0.2s; display: flex; flex-direction: column; gap: 8px; }
+    .voice-tile:hover { border-color: #38bdf8; }
+    .voice-tile.active { background: #18283d; border-color: #38bdf8; box-shadow: 0 0 14px rgba(56, 189, 248, 0.3); }
+    .voice-header { display: flex; justify-content: space-between; align-items: center; }
+    .btn-audition { background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; color: #7dd3fc; border-radius: 6px; padding: 4px 10px; font-size: 0.75rem; cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 4px; }
+    .btn-audition:hover { background: #38bdf8; color: #090b10; }
+
     /* Right Sidebar - Selection Summary & Action */
     .summary-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px; padding: 20px; position: sticky; top: 24px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
     .summary-title { font-size: 1.1rem; font-weight: 700; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
-    .summary-row { margin-bottom: 12px; font-size: 0.85rem; }
-    .summary-label { color: var(--accent); font-size: 0.75rem; text-transform: uppercase; font-weight: 700; margin-bottom: 2px; }
-    .summary-val { color: var(--text); font-weight: 500; background: rgba(0,0,0,0.25); padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .summary-row { margin-bottom: 10px; font-size: 0.85rem; }
+    .summary-label { color: var(--accent); font-size: 0.72rem; text-transform: uppercase; font-weight: 700; margin-bottom: 2px; }
+    .summary-val { color: var(--text); font-weight: 500; background: rgba(0,0,0,0.25); padding: 5px 10px; border-radius: 6px; border: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8rem; }
     .summary-val.custom-override { border-color: #38bdf8; color: #7dd3fc; }
     
-    .sidebar-actions { margin-top: 20px; display: flex; flex-direction: column; gap: 10px; }
+    .sidebar-actions { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
     
     input[type="text"], textarea { width: 100%; background: rgba(0,0,0,0.4); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; color: var(--text); outline: none; font-size: 0.9rem; }
     input[type="text"]:focus, textarea:focus { border-color: var(--accent); }
@@ -84,7 +123,7 @@
 
     /* Result Modal */
     .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(8px); display: none; justify-content: center; align-items: center; z-index: 100; padding: 20px; }
-    .modal { background: var(--card-bg); border: 1px solid var(--border-active); border-radius: 16px; width: 100%; max-width: 760px; max-height: 90vh; overflow-y: auto; padding: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.7); }
+    .modal { background: var(--card-bg); border: 1px solid var(--border-active); border-radius: 16px; width: 100%; max-width: 800px; max-height: 90vh; overflow-y: auto; padding: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.7); }
     .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
     .modal-body { display: grid; grid-template-columns: 240px 1fr; gap: 20px; }
     .avatar-preview { width: 100%; aspect-ratio: 2/3; background: #000; border-radius: 10px; object-fit: cover; border: 1px solid var(--border); }
@@ -103,6 +142,7 @@
     <h1>✨ Fantasy Matrix Studio <span class="badge">Universal Companion Synthesizer</span></h1>
     <div class="nav-links">
       <a href="/">💬 Companion Chat</a>
+      <a href="/database.html" style="color: #ec4899; font-weight: 600;">🗄️ Database Studio</a>
       <a href="/playground.html">🧠 Raw Playground</a>
       <a href="/vrm_stage.html">🎭 3D VRM Stage</a>
     </div>
@@ -111,26 +151,63 @@
   <div class="step-bar">
     <button class="step-btn active" onclick="switchTab('species')">🧬 1. Species & Archetype</button>
     <button class="step-btn" onclick="switchTab('body')">📐 2. Body Silhouette</button>
-    <button class="step-btn" onclick="switchTab('dynamics')">💖 3. Personality Dynamic</button>
-    <button class="step-btn" onclick="switchTab('scenarios')">🗺️ 4. Encounter Scenario</button>
+    <button class="step-btn" onclick="switchTab('dynamics')">💫 3. Bond & Dynamics</button>
+    <button class="step-btn" onclick="switchTab('scenarios')">🗺️ 4. Scenario & Ambient</button>
     <button class="step-btn" onclick="switchTab('wardrobes')">👗 5. Wardrobe & Fashion</button>
-    <button class="step-btn" onclick="switchTab('custom')" style="border-color: #38bdf8; color: #7dd3fc;">✍️ 6. Custom Write-Ins & Lore</button>
+    <button class="step-btn" onclick="switchTab('voice-memories')" style="border-color: #38bdf8; color: #7dd3fc;">🎙️ 6. Voice & Memory Seeds</button>
+    <button class="step-btn" onclick="switchTab('custom')" style="border-color: #a855f7; color: #d8b4fe;">✍️ 7. Custom Overrides</button>
   </div>
 
   <div class="studio-layout">
-    <!-- Left: Categorized Option Groups & Custom Write-Ins -->
     <main>
       <div id="tab-species" class="tab-content active"></div>
       <div id="tab-body" class="tab-content"></div>
-      <div id="tab-dynamics" class="tab-content"></div>
-      <div id="tab-scenarios" class="tab-content"></div>
+      
+      <!-- Tab 3: Bond Chemistry & Personality Dynamic -->
+      <div id="tab-dynamics" class="tab-content">
+        <div class="group-header"><span>💫 Bond Chemistry & Soul Resonance</span></div>
+        <div id="bondChemistriesGrid" class="grid"></div>
+
+        <div class="group-header" style="margin-top: 24px;"><span>💖 Intimate Personality Dynamics</span></div>
+        <div id="dynamicsSubGrid"></div>
+      </div>
+
+      <!-- Tab 4: Scenarios & Ambient Soundscapes -->
+      <div id="tab-scenarios" class="tab-content">
+        <div class="group-header"><span>🗺️ Encounter Scenarios</span></div>
+        <div id="scenariosSubGrid"></div>
+
+        <div class="group-header" style="margin-top: 24px;"><span>🌧️ Atmosphere & Ambient Soundscape</span></div>
+        <div id="soundscapesGrid" class="grid"></div>
+      </div>
+
       <div id="tab-wardrobes" class="tab-content"></div>
 
-      <!-- Tab 6: Custom Write-In & Art Styles -->
+      <!-- Tab 6: Kokoro Voice Audition & Memory Seeds -->
+      <div id="tab-voice-memories" class="tab-content">
+        <div class="custom-form">
+          <h3 style="color: #38bdf8; display: flex; align-items: center; gap: 8px;">🎙️ Sovereign Voice & Temperament Audition</h3>
+          <p style="font-size: 0.85rem; color: var(--text-dim);">Listen to Kokoro-82M neural timbre and cadence samples to choose the perfect voice for your companion.</p>
+          
+          <div id="voicesGrid" class="grid" style="margin-top: 8px;"></div>
+
+          <hr style="border: 0; border-top: 1px solid var(--border); margin: 16px 0;">
+
+          <h3 style="color: #ec4899; display: flex; align-items: center; gap: 8px;">🧬 Shared Memory Seeds & Inside History</h3>
+          <p style="font-size: 0.85rem; color: var(--text-dim);">Pre-bake a specific past memory or inside joke directly into your companion's episodic memory graph and Tavern character book so they immediately remember it on birth.</p>
+
+          <div class="form-group" style="margin-top: 8px;">
+            <label class="form-label">Shared Past Experience / Inside Joke</label>
+            <textarea id="memorySeedInput" rows="3" placeholder="e.g. That rainy night on the balcony where we shared a blanket and whispered our promise under the thunder..." oninput="updateSummary()"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 7: Custom Write-In & Art Styles -->
       <div id="tab-custom" class="tab-content">
         <div class="custom-form">
-          <h3 style="color: #7dd3fc; display: flex; align-items: center; gap: 8px;">✍️ Custom Persona & Scenario Overrides</h3>
-          <p style="font-size: 0.85rem; color: var(--text-dim);">You can write your own custom concept for any slot below. Any filled custom field will override or enrich your matrix presets.</p>
+          <h3 style="color: #d8b4fe; display: flex; align-items: center; gap: 8px;">✍️ Custom Persona & Scenario Overrides</h3>
+          <p style="font-size: 0.85rem; color: var(--text-dim);">Write your own custom concepts for any slot below to override or enrich your matrix presets.</p>
 
           <div class="form-group">
             <label class="form-label">Custom Archetype / Species <span class="form-sub">Overrides Step 1</span></label>
@@ -143,7 +220,7 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label">Custom Relationship & Intimacy Dynamic <span class="form-sub">Overrides Step 3</span></label>
+            <label class="form-label">Custom Bond Chemistry & Dynamic <span class="form-sub">Overrides Step 3</span></label>
             <input type="text" id="custDynamic" placeholder="e.g. Childhood soulmates reunited after years apart, melting tenderness..." oninput="updateSummary()">
           </div>
 
@@ -195,8 +272,8 @@
         </div>
 
         <div class="summary-row">
-          <div class="summary-label">3. Personality Dynamic</div>
-          <div class="summary-val" id="sumDynamic">None selected</div>
+          <div class="summary-label">3. Bond Chemistry</div>
+          <div class="summary-val" id="sumBond">None selected</div>
         </div>
 
         <div class="summary-row">
@@ -207,6 +284,11 @@
         <div class="summary-row">
           <div class="summary-label">5. Wardrobe</div>
           <div class="summary-val" id="sumWardrobe">None selected</div>
+        </div>
+
+        <div class="summary-row">
+          <div class="summary-label">6. Voice & Memories</div>
+          <div class="summary-val" id="sumVoice">af_heart (Default)</div>
         </div>
 
         <div class="sidebar-actions">
@@ -230,12 +312,17 @@
       <div class="modal-body">
         <div>
           <img id="modalAvatar" class="avatar-preview" src="/haven_self_portrait.jpg" alt="Companion Portrait">
-          <button class="btn-secondary" style="margin-top: 10px; width: 100%;" onclick="downloadTavernCard()">🎴 Download Tavern PNG Card</button>
+          <button id="btnDownloadPng" class="btn-primary" style="margin-top: 10px; width: 100%; font-size: 0.85rem;" onclick="downloadTavernCardPng()">🎴 Download Tavern PNG Card</button>
+          <button class="btn-secondary" style="margin-top: 6px; width: 100%; font-size: 0.75rem; padding: 6px 10px;" onclick="downloadTavernCardJson()">📄 Download JSON Spec</button>
         </div>
         <div class="card-detail">
           <div>
             <div class="detail-label">Tagline</div>
             <div id="modalTagline" style="font-weight: 600; color: white;"></div>
+          </div>
+          <div>
+            <div class="detail-label">Bond Chemistry & Dynamic</div>
+            <div id="modalBondDynamic" class="detail-text" style="color: #f9a8d4; font-weight: 500;"></div>
           </div>
           <div>
             <div class="detail-label">Personality</div>
@@ -262,14 +349,19 @@
       bodyTypeId: '',
       scenarioId: '',
       dynamicId: '',
-      wardrobeId: ''
+      wardrobeId: '',
+      bondChemistryId: 'living_silence',
+      soundscapeId: 'rain_window',
+      voiceId: 'af_heart'
     };
+
+    let audioPlayer = new Audio();
 
     async function init() {
       try {
         const res = await fetch('/api/fantasy-matrix');
         matrixData = await res.json();
-        renderTabContents();
+        renderAllSections();
         rollRandom();
       } catch (err) {
         console.error("Failed to load matrix data:", err);
@@ -293,16 +385,27 @@
       el.classList.add('active');
     }
 
-    function renderTabContents() {
+    function renderAllSections() {
       renderGroupedSection('tab-species', matrixData.species, 'speciesId', item => `${item.icon} ${item.name}`, item => item.description);
       renderGroupedSection('tab-body', matrixData.bodyTypes, 'bodyTypeId', item => item.name, item => item.description);
-      renderGroupedSection('tab-dynamics', matrixData.dynamics, 'dynamicId', item => item.name, item => item.description);
-      renderGroupedSection('tab-scenarios', matrixData.scenarios, 'scenarioId', item => item.title, item => `${item.setting} — ${item.category}`);
+      
+      // Bond Chemistries
+      renderSimpleGrid('bondChemistriesGrid', matrixData.bondChemistries || [], 'bondChemistryId', item => `${item.icon} ${item.name}`, item => item.description);
+      renderGroupedSection('dynamicsSubGrid', matrixData.dynamics, 'dynamicId', item => item.name, item => item.description);
+
+      // Scenarios & Soundscapes
+      renderGroupedSection('scenariosSubGrid', matrixData.scenarios, 'scenarioId', item => item.title, item => `${item.setting} — ${item.category}`);
+      renderSimpleGrid('soundscapesGrid', matrixData.soundscapes || [], 'soundscapeId', item => `${item.icon} ${item.name}`, item => item.description);
+
       renderGroupedSection('tab-wardrobes', matrixData.wardrobes, 'wardrobeId', item => item.name, item => item.category);
+
+      // Voices Grid with Audition Buttons
+      renderVoicesGrid('voicesGrid', matrixData.voices || []);
     }
 
     function renderGroupedSection(containerId, items, selectKey, titleFn, descFn) {
       const container = document.getElementById(containerId);
+      if (!container) return;
       container.innerHTML = '';
 
       const groups = {};
@@ -323,17 +426,21 @@
 
         groupItems.forEach(item => {
           const tile = document.createElement('div');
-          tile.className = 'tile' + (selected[selectKey] === item.id ? ' active' : '');
-          tile.id = `tile-${item.id}`;
+          tile.className = `tile ${selected[selectKey] === item.id ? 'active' : ''}`;
           tile.onclick = () => {
             selected[selectKey] = item.id;
-            document.querySelectorAll(`#${containerId} .tile`).forEach(t => t.classList.remove('active'));
-            tile.classList.add('active');
+            if (item.defaultVoice && selectKey === 'speciesId') {
+              selected.voiceId = item.defaultVoice;
+            }
+            renderAllSections();
             updateSummary();
           };
+
           tile.innerHTML = `
-            <div class="tile-header">${titleFn(item)}</div>
-            <div class="tile-desc">${descFn(item)}</div>
+            <div>
+              <div class="tile-header">${titleFn(item)}</div>
+              <div class="tile-desc">${descFn(item)}</div>
+            </div>
           `;
           grid.appendChild(tile);
         });
@@ -342,38 +449,113 @@
       }
     }
 
+    function renderSimpleGrid(containerId, items, selectKey, titleFn, descFn) {
+      const container = document.getElementById(containerId);
+      if (!container) return;
+      container.innerHTML = '';
+
+      items.forEach(item => {
+        const tile = document.createElement('div');
+        tile.className = `tile ${selected[selectKey] === item.id ? 'active' : ''}`;
+        tile.onclick = () => {
+          selected[selectKey] = item.id;
+          renderAllSections();
+          updateSummary();
+        };
+
+        tile.innerHTML = `
+          <div>
+            <div class="tile-header">${titleFn(item)}</div>
+            <div class="tile-desc">${descFn(item)}</div>
+          </div>
+        `;
+        container.appendChild(tile);
+      });
+    }
+
+    function renderVoicesGrid(containerId, voices) {
+      const container = document.getElementById(containerId);
+      if (!container) return;
+      container.innerHTML = '';
+
+      voices.forEach(v => {
+        const tile = document.createElement('div');
+        tile.className = `voice-tile ${selected.voiceId === v.id ? 'active' : ''}`;
+        tile.onclick = (e) => {
+          if (e.target.closest('.btn-audition')) return;
+          selected.voiceId = v.id;
+          renderVoicesGrid(containerId, voices);
+          updateSummary();
+        };
+
+        tile.innerHTML = `
+          <div class="voice-header">
+            <span style="font-weight: 700; font-size: 0.95rem; color: #7dd3fc;">${v.name}</span>
+            <button class="btn-audition" onclick="auditionVoice('${v.id}', '${escapeAttr(v.sampleDialogue)}')">🔊 Audition</button>
+          </div>
+          <div style="font-size: 0.8rem; color: var(--text-dim);">${v.description}</div>
+          <div style="font-size: 0.75rem; color: #94a3b8; font-style: italic; background: rgba(0,0,0,0.25); padding: 6px; border-radius: 6px;">"${v.sampleDialogue}"</div>
+        `;
+        container.appendChild(tile);
+      });
+    }
+
+    async function auditionVoice(voiceId, sampleText) {
+      try {
+        const res = await fetch('/api/voice/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: sampleText, voice: voiceId })
+        });
+        const data = await res.json();
+        if (data.ok && data.audioUrl) {
+          audioPlayer.src = data.audioUrl;
+          audioPlayer.play();
+        }
+      } catch (err) {
+        console.error("Audition failed:", err);
+      }
+    }
+
+    function escapeAttr(str) {
+      return str.replace(/'/g, "\'").replace(/"/g, '&quot;');
+    }
+
     function updateSummary() {
       const sp = matrixData.species?.find(x => x.id === selected.speciesId);
       const bd = matrixData.bodyTypes?.find(x => x.id === selected.bodyTypeId);
-      const dy = matrixData.dynamics?.find(x => x.id === selected.dynamicId);
       const sc = matrixData.scenarios?.find(x => x.id === selected.scenarioId);
+      const dy = matrixData.dynamics?.find(x => x.id === selected.dynamicId);
       const wd = matrixData.wardrobes?.find(x => x.id === selected.wardrobeId);
+      const bn = matrixData.bondChemistries?.find(x => x.id === selected.bondChemistryId);
 
-      const custSp = document.getElementById('custSpecies').value.trim();
-      const custBd = document.getElementById('custBody').value.trim();
-      const custDy = document.getElementById('custDynamic').value.trim();
-      const custSc = document.getElementById('custScenario').value.trim();
-      const custWd = document.getElementById('custWardrobe').value.trim();
+      const custSp = document.getElementById('custSpecies')?.value.trim();
+      const custBd = document.getElementById('custBody')?.value.trim();
+      const custSc = document.getElementById('custScenario')?.value.trim();
+      const custDy = document.getElementById('custDynamic')?.value.trim();
+      const custWd = document.getElementById('custWardrobe')?.value.trim();
+      const memSeed = document.getElementById('memorySeedInput')?.value.trim();
 
-      const elSp = document.getElementById('sumSpecies');
-      if (custSp) { elSp.innerText = `✍️ ${custSp}`; elSp.classList.add('custom-override'); }
-      else { elSp.innerText = sp ? `${sp.icon} ${sp.name}` : 'None'; elSp.classList.remove('custom-override'); }
+      setSummaryVal('sumSpecies', custSp, sp ? `${sp.icon} ${sp.name}` : 'None');
+      setSummaryVal('sumBody', custBd, bd ? bd.name : 'None');
+      setSummaryVal('sumBond', custDy, bn ? `${bn.icon} ${bn.name}` : (dy ? dy.name : 'None'));
+      setSummaryVal('sumScenario', custSc, sc ? sc.title : 'None');
+      setSummaryVal('sumWardrobe', custWd, wd ? wd.name : 'None');
+      
+      const vName = matrixData.voices?.find(x => x.id === selected.voiceId)?.name || selected.voiceId;
+      document.getElementById('sumVoice').innerText = memSeed ? `${vName} • 🧬 Seed Baked` : vName;
+    }
 
-      const elBd = document.getElementById('sumBody');
-      if (custBd) { elBd.innerText = `✍️ ${custBd}`; elBd.classList.add('custom-override'); }
-      else { elBd.innerText = bd ? bd.name : 'None'; elBd.classList.remove('custom-override'); }
-
-      const elDy = document.getElementById('sumDynamic');
-      if (custDy) { elDy.innerText = `✍️ ${custDy}`; elDy.classList.add('custom-override'); }
-      else { elDy.innerText = dy ? dy.name : 'None'; elDy.classList.remove('custom-override'); }
-
-      const elSc = document.getElementById('sumScenario');
-      if (custSc) { elSc.innerText = `✍️ ${custSc}`; elSc.classList.add('custom-override'); }
-      else { elSc.innerText = sc ? sc.title : 'None'; elSc.classList.remove('custom-override'); }
-
-      const elWd = document.getElementById('sumWardrobe');
-      if (custWd) { elWd.innerText = `✍️ ${custWd}`; elWd.classList.add('custom-override'); }
-      else { elWd.innerText = wd ? wd.name : 'None'; elWd.classList.remove('custom-override'); }
+    function setSummaryVal(id, customVal, defaultVal) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (customVal) {
+        el.innerText = `✍️ ${customVal}`;
+        el.classList.add('custom-override');
+      } else {
+        el.innerText = defaultVal;
+        el.classList.remove('custom-override');
+      }
     }
 
     async function rollRandom() {
@@ -385,9 +567,11 @@
         selected.scenarioId = roll.scenarioId;
         selected.dynamicId = roll.dynamicId;
         selected.wardrobeId = roll.wardrobeId;
+        if (roll.bondChemistryId) selected.bondChemistryId = roll.bondChemistryId;
+        if (roll.soundscapeId) selected.soundscapeId = roll.soundscapeId;
         document.getElementById('customName').placeholder = roll.suggestedName;
 
-        renderTabContents();
+        renderAllSections();
         updateSummary();
       } catch (err) {
         console.error("Roll failed:", err);
@@ -397,7 +581,7 @@
     async function buildCompanion() {
       const btn = document.getElementById('buildBtn');
       btn.disabled = true;
-      btn.innerHTML = '⏳ Synthesizing AI Matrix...';
+      btn.innerHTML = '⏳ Synthesizing AI Matrix & Baking Soul...';
 
       const customName = document.getElementById('customName').value.trim();
       const genPortrait = document.getElementById('genPortrait').checked;
@@ -408,6 +592,7 @@
       const custSc = document.getElementById('custScenario').value.trim();
       const custWd = document.getElementById('custWardrobe').value.trim();
       const freeform = document.getElementById('freeformLore').value.trim();
+      const memSeed = document.getElementById('memorySeedInput').value.trim();
 
       try {
         const res = await fetch('/api/fantasy-matrix/build', {
@@ -424,6 +609,10 @@
             customDynamic: custDy,
             wardrobeId: selected.wardrobeId,
             customWardrobe: custWd,
+            bondChemistryId: selected.bondChemistryId,
+            memorySeed: memSeed,
+            soundscapeId: selected.soundscapeId,
+            customVoice: selected.voiceId,
             customName: customName,
             freeformLore: freeform,
             artStyle: selectedArtStyle,
@@ -434,6 +623,7 @@
         const data = await res.json();
         if (data.ok && data.card) {
           currentCreatedCard = data.card;
+          currentCreatedCard.memorySeed = memSeed;
           showModal(data.card);
         }
       } catch (err) {
@@ -447,6 +637,10 @@
     function showModal(card) {
       document.getElementById('modalTitle').innerText = card.name;
       document.getElementById('modalTagline').innerText = card.tagline || 'Virtual Companion';
+      
+      const bn = matrixData.bondChemistries?.find(x => x.id === selected.bondChemistryId);
+      document.getElementById('modalBondDynamic').innerText = `${bn ? bn.icon + ' ' + bn.name : 'Living Silence'} • ${card.voiceModel || 'Kokoro'}`;
+
       document.getElementById('modalPersonality').innerText = card.personality || card.description;
       document.getElementById('modalFirstMsg').innerText = card.firstMsg || card.scenario;
       document.getElementById('modalAvatar').src = card.avatarPath || '/haven_self_portrait.jpg';
@@ -457,7 +651,179 @@
       document.getElementById('modalOverlay').style.display = 'none';
     }
 
-    function downloadTavernCard() {
+    // --- Tavern V2 PNG Character Card Encoder ---
+    const crcTable = (function() {
+      const table = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) {
+          c = ((c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1));
+        }
+        table[n] = c >>> 0;
+      }
+      return table;
+    })();
+
+    function crc32(buf, offset, len) {
+      let crc = 0xFFFFFFFF;
+      for (let i = offset; i < offset + len; i++) {
+        crc = (crcTable[(crc ^ buf[i]) & 0xFF] ^ (crc >>> 8)) >>> 0;
+      }
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function embedTavernMetadataInPng(pngUint8Array, tavernJsonString) {
+      const utf8Bytes = new TextEncoder().encode(tavernJsonString);
+      let binaryStr = '';
+      for (let i = 0; i < utf8Bytes.length; i++) {
+        binaryStr += String.fromCharCode(utf8Bytes[i]);
+      }
+      const base64Data = btoa(binaryStr);
+
+      const keyword = "chara";
+      const keywordBytes = new TextEncoder().encode(keyword);
+      const dataBytes = new TextEncoder().encode(base64Data);
+
+      const chunkData = new Uint8Array(keywordBytes.length + 1 + dataBytes.length);
+      chunkData.set(keywordBytes, 0);
+      chunkData[keywordBytes.length] = 0x00;
+      chunkData.set(dataBytes, keywordBytes.length + 1);
+
+      const chunkLen = chunkData.length;
+      const chunkType = new TextEncoder().encode("tEXt");
+
+      const crcPayload = new Uint8Array(4 + chunkLen);
+      crcPayload.set(chunkType, 0);
+      crcPayload.set(chunkData, 4);
+      const crcVal = crc32(crcPayload, 0, crcPayload.length);
+
+      const fullChunk = new Uint8Array(12 + chunkLen);
+      const view = new DataView(fullChunk.buffer);
+      view.setUint32(0, chunkLen, false);
+      fullChunk.set(chunkType, 4);
+      fullChunk.set(chunkData, 8);
+      view.setUint32(8 + chunkLen, crcVal, false);
+
+      const insertPos = 33;
+      const resultPng = new Uint8Array(pngUint8Array.length + fullChunk.length);
+      resultPng.set(pngUint8Array.subarray(0, insertPos), 0);
+      resultPng.set(fullChunk, insertPos);
+      resultPng.set(pngUint8Array.subarray(insertPos), insertPos + fullChunk.length);
+
+      return resultPng;
+    }
+
+    async function downloadTavernCardPng() {
+      if (!currentCreatedCard) return;
+
+      const btn = document.getElementById('btnDownloadPng');
+      const originalText = btn ? btn.innerHTML : '';
+      if (btn) btn.innerHTML = '⌛ Generating PNG Card...';
+
+      try {
+        const charBook = currentCreatedCard.memorySeed ? {
+          name: `${currentCreatedCard.name}'s Lorebook`,
+          description: "Baked memory seeds and shared history",
+          entries: [
+            {
+              keys: [currentCreatedCard.name, "memory", "past", "history", "remember"],
+              content: `[Shared Past History]: ${currentCreatedCard.memorySeed}`,
+              enabled: true,
+              insertion_order: 100
+            }
+          ]
+        } : null;
+
+        const tavernCardData = {
+          spec: "chara_card_v2",
+          spec_version: "2.0",
+          data: {
+            name: currentCreatedCard.name,
+            description: currentCreatedCard.description || "",
+            personality: currentCreatedCard.personality || "",
+            scenario: currentCreatedCard.scenario || "",
+            first_mes: currentCreatedCard.firstMsg || "",
+            mes_example: currentCreatedCard.mesExample || "",
+            creator_notes: "Synthesized via Sanctuary Fantasy Matrix Studio (Aura Soul Forge)",
+            system_prompt: currentCreatedCard.systemPrompt || "",
+            post_history_instructions: "",
+            tags: ["sanctuary", "matrix", currentCreatedCard.voiceModel || "companion"],
+            alternate_greetings: [],
+            character_book: charBook,
+            extensions: {
+              voice_model: currentCreatedCard.voiceModel || "af_heart",
+              visual_anchor: currentCreatedCard.visualAnchor || "",
+              soundscape: selected.soundscapeId || "rain_window"
+            }
+          }
+        };
+
+        const jsonStr = JSON.stringify(tavernCardData);
+
+        const imgEl = document.getElementById('modalAvatar');
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.src = imgEl.src;
+
+        await new Promise((resolve) => {
+          if (img.complete && img.naturalWidth > 0) resolve();
+          else {
+            img.onload = resolve;
+            img.onerror = resolve;
+          }
+        });
+
+        const w = img.naturalWidth || 512;
+        const h = img.naturalHeight || 768;
+        canvas.width = w;
+        canvas.height = h;
+
+        if (img.naturalWidth > 0) {
+          ctx.drawImage(img, 0, 0, w, h);
+        } else {
+          const grad = ctx.createLinearGradient(0, 0, 0, h);
+          grad.addColorStop(0, "#221c38");
+          grad.addColorStop(1, "#090b10");
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, w, h);
+
+          ctx.fillStyle = "#ec4899";
+          ctx.font = "bold 32px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(currentCreatedCard.name, w / 2, h / 2 - 20);
+
+          ctx.fillStyle = "#9ca3af";
+          ctx.font = "16px sans-serif";
+          ctx.fillText("Sanctuary Sovereign Companion", w / 2, h / 2 + 20);
+        }
+
+        const pngBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        const arrayBuffer = await pngBlob.arrayBuffer();
+        const rawPngBytes = new Uint8Array(arrayBuffer);
+
+        const taggedPngBytes = embedTavernMetadataInPng(rawPngBytes, jsonStr);
+
+        const finalBlob = new Blob([taggedPngBytes], { type: 'image/png' });
+        const url = URL.createObjectURL(finalBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${currentCreatedCard.name.replace(/\s+/g, '_')}_tavern_card.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        console.error("Tavern PNG card generation failed:", err);
+        alert("Could not generate PNG card: " + err.message);
+      } finally {
+        if (btn) btn.innerHTML = originalText;
+      }
+    }
+
+    function downloadTavernCardJson() {
       if (!currentCreatedCard) return;
       const tavernCardData = {
         spec: "chara_card_v2",
@@ -469,7 +835,7 @@
           scenario: currentCreatedCard.scenario,
           first_mes: currentCreatedCard.firstMsg,
           mes_example: "",
-          creator_notes: `Synthesized via Sanctuary Fantasy Matrix Studio`,
+          creator_notes: "Synthesized via Sanctuary Fantasy Matrix Studio",
           tags: ["sanctuary", "matrix", currentCreatedCard.voiceModel || "companion"]
         }
       };
@@ -480,7 +846,9 @@
       const a = document.createElement('a');
       a.href = url;
       a.download = `${currentCreatedCard.name.replace(/\s+/g, '_')}_card.json`;
+      document.body.appendChild(a);
       a.click();
+      document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }
 

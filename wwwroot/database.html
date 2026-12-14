@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sanctuary — Database Studio & Companion Card Editor</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        :root {
+            --bg-primary: #0a0d14;
+            --bg-card: rgba(18, 24, 38, 0.85);
+            --bg-glass: rgba(26, 34, 52, 0.6);
+            --border-glow: rgba(139, 92, 246, 0.25);
+            --border-active: rgba(236, 72, 153, 0.6);
+            --accent-pink: #ec4899;
+            --accent-purple: #8b5cf6;
+            --accent-cyan: #06b6d4;
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+        }
+
+        body {
+            background-color: var(--bg-primary);
+            background-image: 
+                radial-gradient(circle at 15% 15%, rgba(139, 92, 246, 0.12) 0%, transparent 45%),
+                radial-gradient(circle at 85% 85%, rgba(236, 72, 153, 0.12) 0%, transparent 45%);
+            color: var(--text-main);
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .db-header {
+            background: rgba(13, 17, 26, 0.85);
+            backdrop-filter: blur(16px);
+            border-bottom: 1px solid var(--border-glow);
+            padding: 16px 32px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 50;
+        }
+
+        .db-brand {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .db-brand h1 {
+            margin: 0;
+            font-size: 1.4rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, #f472b6, #a78bfa, #38bdf8);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .db-brand .badge {
+            background: rgba(139, 92, 246, 0.2);
+            color: #c084fc;
+            border: 1px solid rgba(139, 92, 246, 0.4);
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+
+        .db-actions {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+
+        .btn-action {
+            background: var(--bg-glass);
+            border: 1px solid var(--border-glow);
+            color: var(--text-main);
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.2s ease;
+            text-decoration: none;
+        }
+
+        .btn-action:hover {
+            border-color: var(--accent-pink);
+            background: rgba(236, 72, 153, 0.15);
+            transform: translateY(-1px);
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #ec4899, #8b5cf6);
+            border: none;
+            color: white;
+            box-shadow: 0 4px 14px rgba(236, 72, 153, 0.35);
+        }
+
+        .btn-primary:hover {
+            opacity: 0.95;
+            box-shadow: 0 6px 20px rgba(236, 72, 153, 0.5);
+        }
+
+        /* Stats Bar */
+        .stats-ribbon {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 16px;
+            padding: 20px 32px;
+            background: rgba(15, 21, 34, 0.6);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-glow);
+            border-radius: 12px;
+            padding: 14px 18px;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            transition: transform 0.2s;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-2px);
+            border-color: var(--border-active);
+        }
+
+        .stat-icon {
+            font-size: 1.8rem;
+            width: 44px;
+            height: 44px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(139, 92, 246, 0.15);
+            border-radius: 10px;
+        }
+
+        .stat-details .num {
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: #fff;
+        }
+
+        .stat-details .label {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        /* Main Container */
+        .db-container {
+            padding: 24px 32px;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        /* Nav Tabs */
+        .nav-tabs {
+            display: flex;
+            gap: 8px;
+            border-bottom: 1px solid var(--border-glow);
+            padding-bottom: 12px;
+        }
+
+        .tab-btn {
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--text-muted);
+            padding: 8px 18px;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.2s;
+        }
+
+        .tab-btn:hover {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .tab-btn.active {
+            color: #fff;
+            background: rgba(139, 92, 246, 0.2);
+            border-color: var(--accent-purple);
+        }
+
+        /* Search & Filter Bar */
+        .search-bar-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 16px;
+            align-items: center;
+        }
+
+        .search-input-box {
+            flex: 1;
+            max-width: 450px;
+            position: relative;
+        }
+
+        .search-input-box input {
+            width: 100%;
+            background: var(--bg-card);
+            border: 1px solid var(--border-glow);
+            padding: 10px 16px 10px 38px;
+            border-radius: 8px;
+            color: #fff;
+            font-size: 0.9rem;
+            outline: none;
+            box-sizing: border-box;
+        }
+
+        .search-input-box input:focus {
+            border-color: var(--accent-pink);
+            box-shadow: 0 0 12px rgba(236, 72, 153, 0.25);
+        }
+
+        .search-input-box .icon {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+        }
+
+        /* Companion Grid */
+        .card-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+            gap: 20px;
+        }
+
+        .companion-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-glow);
+            border-radius: 14px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            transition: all 0.25s ease;
+            position: relative;
+        }
+
+        .companion-card:hover {
+            transform: translateY(-4px);
+            border-color: var(--border-active);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 16px rgba(139, 92, 246, 0.2);
+        }
+
+        .card-banner {
+            height: 120px;
+            background: linear-gradient(135deg, rgba(236, 72, 153, 0.3), rgba(139, 92, 246, 0.3));
+            position: relative;
+            background-size: cover;
+            background-position: center;
+        }
+
+        .card-avatar-wrap {
+            position: absolute;
+            bottom: -28px;
+            left: 18px;
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            border: 3px solid #0f1524;
+            overflow: hidden;
+            background: #1e293b;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+        }
+
+        .card-avatar-wrap img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .card-badges {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            display: flex;
+            gap: 6px;
+        }
+
+        .card-voice-badge {
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: #38bdf8;
+            font-size: 0.75rem;
+            padding: 3px 8px;
+            border-radius: 8px;
+            font-weight: 600;
+        }
+
+        .card-body {
+            padding: 36px 18px 18px;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .card-title {
+            font-size: 1.15rem;
+            font-weight: 700;
+            margin: 0;
+            color: #fff;
+        }
+
+        .card-tagline {
+            font-size: 0.85rem;
+            color: var(--accent-pink);
+            margin: 0;
+            font-weight: 500;
+        }
+
+        .card-desc {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            line-height: 1.45;
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            flex: 1;
+        }
+
+        .card-footer-btns {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+            padding-top: 12px;
+        }
+
+        .btn-card-action {
+            flex: 1;
+            padding: 7px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: var(--text-main);
+            border-radius: 6px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-align: center;
+            transition: all 0.2s;
+            text-decoration: none;
+        }
+
+        .btn-card-action:hover {
+            background: rgba(139, 92, 246, 0.2);
+            border-color: var(--accent-purple);
+        }
+
+        .btn-card-action.danger:hover {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: #ef4444;
+            color: #fca5a5;
+        }
+
+        /* Modal Overlay */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(8px);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            padding: 20px;
+        }
+
+        .modal-overlay.open {
+            display: flex;
+        }
+
+        .modal-container {
+            background: #111726;
+            border: 1px solid var(--border-active);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.8), 0 0 30px rgba(236, 72, 153, 0.2);
+            border-radius: 16px;
+            width: 100%;
+            max-width: 780px;
+            max-height: 90vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            animation: modalPop 0.25s ease-out;
+        }
+
+        @keyframes modalPop {
+            from { transform: scale(0.95); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        .modal-header {
+            padding: 16px 24px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(18, 24, 38, 0.9);
+        }
+
+        .modal-header h2 {
+            margin: 0;
+            font-size: 1.25rem;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .modal-close {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            font-size: 1.4rem;
+            cursor: pointer;
+            line-height: 1;
+        }
+
+        .modal-close:hover {
+            color: #fff;
+        }
+
+        .modal-body {
+            padding: 24px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .form-group label {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #cbd5e1;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .form-group input, .form-group textarea, .form-group select {
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            padding: 10px 14px;
+            border-radius: 8px;
+            color: #fff;
+            font-size: 0.9rem;
+            font-family: inherit;
+            outline: none;
+        }
+
+        .form-group input:focus, .form-group textarea:focus, .form-group select:focus {
+            border-color: var(--accent-pink);
+            box-shadow: 0 0 10px rgba(236, 72, 153, 0.3);
+        }
+
+        .form-group textarea {
+            min-height: 90px;
+            resize: vertical;
+        }
+
+        .modal-footer {
+            padding: 16px 24px;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            background: rgba(18, 24, 38, 0.9);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        /* Raw Table Viewer */
+        .table-view-wrap {
+            background: var(--bg-card);
+            border: 1px solid var(--border-glow);
+            border-radius: 12px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .table-header-bar {
+            padding: 12px 18px;
+            background: rgba(0, 0, 0, 0.3);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .table-scroll {
+            overflow-x: auto;
+            max-height: 600px;
+        }
+
+        table.db-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+            text-align: left;
+        }
+
+        table.db-table th {
+            background: rgba(20, 27, 45, 0.9);
+            color: #a78bfa;
+            padding: 12px 16px;
+            font-weight: 600;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            position: sticky;
+            top: 0;
+            white-space: nowrap;
+        }
+
+        table.db-table td {
+            padding: 10px 16px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            color: #cbd5e1;
+            max-width: 300px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        table.db-table tr:hover td {
+            background: rgba(139, 92, 246, 0.08);
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header -->
+    <header class="db-header">
+        <div class="db-brand">
+            <h1>🗄️ Sanctuary Studio <span class="badge">Database & Card Studio</span></h1>
+        </div>
+        <div class="db-actions">
+            <button class="btn-action btn-primary" onclick="openNewCardModal()">✨ + New Companion</button>
+            <label class="btn-action" style="cursor: pointer;">
+                📥 Import Card
+                <input type="file" id="cardFileInput" accept=".json,.png" style="display: none;" onchange="handleCardUpload(this)">
+            </label>
+            <a href="/api/database/backup" class="btn-action" download>💾 Backup DB</a>
+            <a href="/matrix.html" class="btn-action">🌌 Matrix Portal</a>
+        </div>
+    </header>
+
+    <!-- Stats Ribbon -->
+    <section class="stats-ribbon">
+        <div class="stat-card">
+            <div class="stat-icon">🎴</div>
+            <div class="stat-details">
+                <div class="num" id="statCompanions">32</div>
+                <div class="label">Companions</div>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon">🧠</div>
+            <div class="stat-details">
+                <div class="num" id="statMemories">0</div>
+                <div class="label">Active Memories</div>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon">💬</div>
+            <div class="stat-details">
+                <div class="num" id="statMessages">0</div>
+                <div class="label">Chat Messages</div>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon">📖</div>
+            <div class="stat-details">
+                <div class="num" id="statDiaries">0</div>
+                <div class="label">Companion Diaries</div>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon">💌</div>
+            <div class="stat-details">
+                <div class="num" id="statLoveNotes">0</div>
+                <div class="label">Love Notes</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Main Workspace -->
+    <main class="db-container">
+        
+        <!-- Navigation Tabs -->
+        <div class="nav-tabs">
+            <button class="tab-btn active" onclick="switchTab('cards')">🎴 Companion Cards (<span id="tabCardCount">32</span>)</button>
+            <button class="tab-btn" onclick="switchTab('raw_table')">🗃️ Raw Table Inspector</button>
+        </div>
+
+        <!-- Tab 1: Cards Grid -->
+        <div id="tabCards">
+            <div class="search-bar-row" style="margin-bottom: 20px;">
+                <div class="search-input-box">
+                    <span class="icon">🔍</span>
+                    <input type="text" id="cardSearch" placeholder="Search companions by name, species, personality, voice..." oninput="filterCards()">
+                </div>
+                <div style="color: var(--text-muted); font-size: 0.9rem;">
+                    Showing <span id="filteredCount">32</span> companions
+                </div>
+            </div>
+
+            <div class="card-grid" id="cardsGrid">
+                <!-- Loaded dynamically via JS -->
+            </div>
+        </div>
+
+        <!-- Tab 2: Raw Table Viewer -->
+        <div id="tabRawTable" style="display: none;">
+            <div class="table-view-wrap">
+                <div class="table-header-bar">
+                    <div style="display: flex; gap: 12px; align-items: center;">
+                        <label style="font-weight: 600; color: #a78bfa; font-size: 0.9rem;">SELECT TABLE:</label>
+                        <select id="tableSelector" style="background: #1e293b; border: 1px solid var(--border-glow); color: #fff; padding: 6px 12px; border-radius: 6px;" onchange="loadTableData()">
+                            <option value="character_cards">character_cards</option>
+                            <option value="memories">memories</option>
+                            <option value="partner_diaries">partner_diaries</option>
+                            <option value="love_notes">love_notes</option>
+                            <option value="conversations">conversations</option>
+                            <option value="messages">messages</option>
+                            <option value="gallery_items">gallery_items</option>
+                            <option value="server_settings">server_settings</option>
+                        </select>
+                    </div>
+                    <button class="btn-action" onclick="loadTableData()">🔄 Refresh Table</button>
+                </div>
+                <div class="table-scroll">
+                    <table class="db-table" id="rawDataTable">
+                        <thead><tr id="rawTableHead"></tr></thead>
+                        <tbody id="rawTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Edit/Create Card Modal -->
+    <div class="modal-overlay" id="cardModal">
+        <div class="modal-container">
+            <div class="modal-header">
+                <h2 id="modalTitle">✨ Edit Companion Card</h2>
+                <button class="modal-close" onclick="closeCardModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editCardId">
+                
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Companion Name</label>
+                        <input type="text" id="editName" placeholder="e.g. Riley Jensen, Lilith, Yuki">
+                    </div>
+                    <div class="form-group">
+                        <label>Tagline / Title</label>
+                        <input type="text" id="editTagline" placeholder="e.g. Your witty, fiercely devoted tomboy partner">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Voice Model (Kokoro SOTA)</label>
+                        <div style="display: flex; gap: 8px;">
+                            <select id="editVoice" style="flex: 1;">
+                                <option value="af_heart">Heart (Warm & Loving Female)</option>
+                                <option value="af_bella">Bella (Playful & Fiery Female)</option>
+                                <option value="af_sarah">Sarah (Sultry & Mature Female)</option>
+                                <option value="af_sky">Sky (Whispery & Serene Female)</option>
+                                <option value="am_adam">Adam (Deep Resonant Male)</option>
+                                <option value="am_michael">Michael (Cozy & Charming Male)</option>
+                            </select>
+                            <button type="button" class="btn-action" style="padding: 6px 12px;" onclick="previewVoice()">🔊 Test</button>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Avatar URL or Path</label>
+                        <input type="text" id="editAvatar" placeholder="/avatars/riley.png or http://...">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Description & Backstory</label>
+                    <textarea id="editDescription" placeholder="Physical features, background, relationship lore..."></textarea>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Personality Traits & Dynamics</label>
+                        <textarea id="editPersonality" style="min-height: 70px;" placeholder="Teasing, fiercely loyal, affectionate..."></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Scenario / Setting</label>
+                        <textarea id="editScenario" style="min-height: 70px;" placeholder="Where this scenario begins..."></textarea>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>First Message / Starter Dialogue</label>
+                    <textarea id="editFirstMsg" style="min-height: 100px;" placeholder="The opening greeting and descriptive action..."></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label>Visual Anchor (Stable Diffusion Prompt)</label>
+                    <input type="text" id="editVisualAnchor" placeholder="1girl, tomboy, hazel eyes, confident smirk, masterpiece...">
+                </div>
+
+            </div>
+            <div class="modal-footer">
+                <div>
+                    <button class="btn-action" id="btnExportJson" onclick="exportCurrentCardJson()">📤 Export JSON</button>
+                    <button class="btn-action danger" id="btnDeleteCard" onclick="deleteCurrentCard()">🗑️ Delete</button>
+                </div>
+                <div style="display: flex; gap: 10px;">
+                    <button class="btn-action" onclick="closeCardModal()">Cancel</button>
+                    <button class="btn-action btn-primary" onclick="saveCurrentCard()">💾 Save Changes</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script>
+        let allCards = [];
+
+        async function init() {
+            await loadStats();
+            await loadCards();
+        }
+
+        async function loadStats() {
+            try {
+                const res = await fetch('/api/database/stats');
+                const data = await res.json();
+                if (data.ok && data.stats) {
+                    document.getElementById('statCompanions').textContent = data.stats.character_cards || 0;
+                    document.getElementById('statMemories').textContent = data.stats.memories || 0;
+                    document.getElementById('statMessages').textContent = data.stats.messages || 0;
+                    document.getElementById('statDiaries').textContent = data.stats.partner_diaries || 0;
+                    document.getElementById('statLoveNotes').textContent = data.stats.love_notes || 0;
+                    document.getElementById('tabCardCount').textContent = data.stats.character_cards || 0;
+                }
+            } catch (e) {
+                console.error("Failed to load DB stats:", e);
+            }
+        }
+
+        async function loadCards() {
+            try {
+                const res = await fetch('/api/cards');
+                allCards = await res.json();
+                renderCards(allCards);
+            } catch (e) {
+                console.error("Failed to load cards:", e);
+            }
+        }
+
+        function renderCards(cards) {
+            const grid = document.getElementById('cardsGrid');
+            grid.innerHTML = '';
+            document.getElementById('filteredCount').textContent = cards.length;
+
+            cards.forEach(card => {
+                const cardEl = document.createElement('div');
+                cardEl.className = 'companion-card';
+                
+                const avatar = card.avatarPath || '/images/default_avatar.png';
+                const voice = card.voiceModel || 'af_heart';
+
+                cardEl.innerHTML = `
+                    <div class="card-banner" style="background-image: linear-gradient(180deg, transparent 40%, rgba(18, 24, 38, 0.95)), url('${avatar}');">
+                        <div class="card-avatar-wrap">
+                            <img src="${avatar}" onerror="this.src='/images/default_avatar.png'">
+                        </div>
+                        <div class="card-badges">
+                            <span class="card-voice-badge">🔊 ${voice}</span>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <h3 class="card-title">${escapeHtml(card.name)}</h3>
+                        <p class="card-tagline">${escapeHtml(card.tagline || 'Virtual Companion')}</p>
+                        <p class="card-desc">${escapeHtml(card.description || 'No description available.')}</p>
+                        <div class="card-footer-btns">
+                            <button class="btn-card-action" onclick="openEditCardModal('${card.id}')">✏️ Edit</button>
+                            <button class="btn-card-action" onclick="cloneCard('${card.id}')">📋 Clone</button>
+                            <a href="/api/cards/${card.id}/export-json" class="btn-card-action" download>📤 JSON</a>
+                            <button class="btn-card-action danger" onclick="deleteCard('${card.id}', '${escapeHtml(card.name)}')">🗑️</button>
+                        </div>
+                    </div>
+                `;
+                grid.appendChild(cardEl);
+            });
+        }
+
+        function filterCards() {
+            const q = document.getElementById('cardSearch').value.toLowerCase().trim();
+            if (!q) {
+                renderCards(allCards);
+                return;
+            }
+            const filtered = allCards.filter(c => 
+                (c.name && c.name.toLowerCase().includes(q)) ||
+                (c.tagline && c.tagline.toLowerCase().includes(q)) ||
+                (c.description && c.description.toLowerCase().includes(q)) ||
+                (c.personality && c.personality.toLowerCase().includes(q)) ||
+                (c.voiceModel && c.voiceModel.toLowerCase().includes(q))
+            );
+            renderCards(filtered);
+        }
+
+        function openNewCardModal() {
+            document.getElementById('modalTitle').textContent = '✨ + New Companion Card';
+            document.getElementById('editCardId').value = '';
+            document.getElementById('editName').value = '';
+            document.getElementById('editTagline').value = '';
+            document.getElementById('editVoice').value = 'af_heart';
+            document.getElementById('editAvatar').value = '/images/default_avatar.png';
+            document.getElementById('editDescription').value = '';
+            document.getElementById('editPersonality').value = '';
+            document.getElementById('editScenario').value = '';
+            document.getElementById('editFirstMsg').value = '';
+            document.getElementById('editVisualAnchor').value = '';
+
+            document.getElementById('btnExportJson').style.display = 'none';
+            document.getElementById('btnDeleteCard').style.display = 'none';
+
+            document.getElementById('cardModal').classList.add('open');
+        }
+
+        function openEditCardModal(id) {
+            const card = allCards.find(c => c.id === id);
+            if (!card) return;
+
+            document.getElementById('modalTitle').textContent = `✏️ Edit: ${card.name}`;
+            document.getElementById('editCardId').value = card.id;
+            document.getElementById('editName').value = card.name || '';
+            document.getElementById('editTagline').value = card.tagline || '';
+            document.getElementById('editVoice').value = card.voiceModel || 'af_heart';
+            document.getElementById('editAvatar').value = card.avatarPath || '/images/default_avatar.png';
+            document.getElementById('editDescription').value = card.description || '';
+            document.getElementById('editPersonality').value = card.personality || '';
+            document.getElementById('editScenario').value = card.scenario || '';
+            document.getElementById('editFirstMsg').value = card.firstMsg || '';
+            document.getElementById('editVisualAnchor').value = card.visualAnchor || '';
+
+            document.getElementById('btnExportJson').style.display = 'inline-block';
+            document.getElementById('btnDeleteCard').style.display = 'inline-block';
+
+            document.getElementById('cardModal').classList.add('open');
+        }
+
+        function closeCardModal() {
+            document.getElementById('cardModal').classList.remove('open');
+        }
+
+        async function saveCurrentCard() {
+            const id = document.getElementById('editCardId').value;
+            const card = {
+                id: id || undefined,
+                name: document.getElementById('editName').value.trim() || 'Unnamed Companion',
+                tagline: document.getElementById('editTagline').value.trim(),
+                voiceModel: document.getElementById('editVoice').value,
+                avatarPath: document.getElementById('editAvatar').value.trim(),
+                description: document.getElementById('editDescription').value.trim(),
+                personality: document.getElementById('editPersonality').value.trim(),
+                scenario: document.getElementById('editScenario').value.trim(),
+                firstMsg: document.getElementById('editFirstMsg').value.trim(),
+                visualAnchor: document.getElementById('editVisualAnchor').value.trim()
+            };
+
+            try {
+                const res = await fetch('/api/cards', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(card)
+                });
+                const data = await res.json();
+                if (data.ok) {
+                    closeCardModal();
+                    await loadCards();
+                    await loadStats();
+                }
+            } catch (e) {
+                alert('Failed to save card: ' + e.message);
+            }
+        }
+
+        async function cloneCard(id) {
+            try {
+                const res = await fetch(`/api/cards/${id}/clone`, { method: 'POST' });
+                const data = await res.json();
+                if (data.ok) {
+                    await loadCards();
+                    await loadStats();
+                }
+            } catch (e) {
+                alert('Clone failed: ' + e.message);
+            }
+        }
+
+        async function deleteCard(id, name) {
+            if (!confirm(`Are you sure you want to delete ${name}? All associated memories and chats will be cleared.`)) return;
+            try {
+                const res = await fetch(`/api/cards/${id}`, { method: 'DELETE' });
+                const data = await res.json();
+                if (data.ok) {
+                    await loadCards();
+                    await loadStats();
+                }
+            } catch (e) {
+                alert('Delete failed: ' + e.message);
+            }
+        }
+
+        async function deleteCurrentCard() {
+            const id = document.getElementById('editCardId').value;
+            const name = document.getElementById('editName').value;
+            if (id) {
+                await deleteCard(id, name);
+                closeCardModal();
+            }
+        }
+
+        function exportCurrentCardJson() {
+            const id = document.getElementById('editCardId').value;
+            if (id) {
+                window.location.href = `/api/cards/${id}/export-json`;
+            }
+        }
+
+        async function previewVoice() {
+            const voice = document.getElementById('editVoice').value;
+            const name = document.getElementById('editName').value || "Daniel";
+            const phrase = `Hello ${name}, I am right here with you in Sanctuary.`;
+
+            try {
+                const res = await fetch('http://localhost:8089/synthesize', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text: phrase, voice: voice })
+                });
+                if (res.ok) {
+                    const blob = await res.blob();
+                    const url = URL.createObjectURL(blob);
+                    const audio = new Audio(url);
+                    audio.play();
+                } else {
+                    alert('Voice preview is active on port 8089.');
+                }
+            } catch (e) {
+                alert('Speech synthesis backend not responding on port 8089: ' + e.message);
+            }
+        }
+
+        async function handleCardUpload(input) {
+            if (!input.files || input.files.length === 0) return;
+            const file = input.files[0];
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                const res = await fetch('/api/cards/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json();
+                if (data.ok) {
+                    await loadCards();
+                    await loadStats();
+                    alert(`Successfully imported card: ${data.card.name}!`);
+                } else {
+                    alert('Upload failed: ' + (data.error || 'Unknown error'));
+                }
+            } catch (e) {
+                alert('Upload error: ' + e.message);
+            }
+            input.value = '';
+        }
+
+        function switchTab(tab) {
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            if (tab === 'cards') {
+                document.querySelectorAll('.tab-btn')[0].classList.add('active');
+                document.getElementById('tabCards').style.display = 'block';
+                document.getElementById('tabRawTable').style.display = 'none';
+            } else {
+                document.querySelectorAll('.tab-btn')[1].classList.add('active');
+                document.getElementById('tabCards').style.display = 'none';
+                document.getElementById('tabRawTable').style.display = 'block';
+                loadTableData();
+            }
+        }
+
+        async function loadTableData() {
+            const table = document.getElementById('tableSelector').value;
+            const head = document.getElementById('rawTableHead');
+            const body = document.getElementById('rawTableBody');
+
+            head.innerHTML = '<th>Loading...</th>';
+            body.innerHTML = '';
+
+            try {
+                const res = await fetch(`/api/database/table/${table}`);
+                const data = await res.json();
+                if (data.ok && data.rows && data.rows.length > 0) {
+                    const cols = Object.keys(data.rows[0]);
+                    head.innerHTML = cols.map(c => `<th>${escapeHtml(c)}</th>`).join('');
+
+                    body.innerHTML = data.rows.map(row => {
+                        return `<tr>${cols.map(c => `<td>${escapeHtml(String(row[c] !== null && row[c] !== undefined ? row[c] : 'NULL'))}</td>`).join('')}</tr>`;
+                    }).join('');
+                } else {
+                    head.innerHTML = '<th>No Records</th>';
+                    body.innerHTML = '<tr><td style="color: var(--text-muted); padding: 18px;">Table is currently empty.</td></tr>';
+                }
+            } catch (e) {
+                head.innerHTML = '<th>Error</th>';
+                body.innerHTML = `<tr><td style="color: #f87171;">Failed to load table: ${e.message}</td></tr>`;
+            }
+        }
+
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>

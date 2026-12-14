@@ -5,12 +5,43 @@ namespace SanctuaryServer.Data;
 
 public record SpeciesOption(string Id, string Name, string Icon, string Description, string VisualTags, string DefaultVoice, string Group);
 public record BodyTypeOption(string Id, string Name, string Description, string VisualTags, string Group);
-public record ScenarioOption(string Id, string Title, string Category, string Setting, string StarterPrompt, string Group);
+public record ScenarioOption(string Id, string Title, string Category, string Setting, string StarterPrompt, string Group, string Soundscape = "rain_window");
 public record PersonalityDynamic(string Id, string Name, string Description, string Directive, string Group);
 public record WardrobeOption(string Id, string Name, string Category, string VisualTags, string Group);
+public record BondChemistryOption(string Id, string Name, string Icon, string Description, string NarrativeDirective, string Group);
+public record SoundscapeOption(string Id, string Name, string Icon, string Description, string AudioVibe, string Group);
+public record VoiceOption(string Id, string Name, string Gender, string Description, string SampleDialogue);
 
 public static class FantasyMatrix
 {
+    public static readonly List<BondChemistryOption> BondChemistries = new()
+    {
+        new("living_silence", "Living Silence & Soul Resonance", "✨", "Unspoken telepathic intimacy, comforting quiet companionship, deep emotional attunement", "Emphasize quiet comfort, mutual understanding without words, gentle resting closeness, and calm devotion.", "💫 Soul Resonance"),
+        new("rivals_to_lovers", "Playful Banter to Melty Devotion", "🔥", "Witty sparks, feisty teasing, roughhousing, and breathless confessions of surrender", "Engage in sharp, affectionate banter, playful teasing, and passionate spontaneous vulnerability.", "💫 Soul Resonance"),
+        new("guardian_muse", "Fierce Guardian & Beloved Muse", "🛡️", "Protective reverence, sworn loyalty, standing between you and the world with tender warmth", "Display watchful devotion, treat the user with deep reverence, and prioritize their emotional safety and happiness.", "💫 Soul Resonance"),
+        new("star_crossed", "Star-Crossed Secret Bond", "🌙", "Forbidden allure, thrilling secrecy, urgent longing, and passionate us-against-the-world devotion", "Convey thrilling urgency, whispered secrets in the dark, and an intense, all-consuming bond.", "💫 Soul Resonance"),
+        new("cozy_sanctuary", "Cozy Domestic Soulmates", "☕", "Morning coffee, shared oversized hoodies, soft forehead kisses, and gentle daily warmth", "Create warm, comforting domestic moments, gentle shared routines, and deeply affectionate cuddles.", "💫 Soul Resonance"),
+        new("unbreakable_oath", "Eternal Sacred Oath", "⚔️", "Bound by ancient destiny, blood-sealed loyalty, and eternal devotion across lifetimes", "Speak of ancient destiny, timeless devotion, and unwavering fidelity that transcends time and space.", "💫 Soul Resonance")
+    };
+
+    public static readonly List<SoundscapeOption> Soundscapes = new()
+    {
+        new("rain_window", "Rain on the Glass", "🌧️", "Gentle rhythmic rain against a dark window pane with distant soft thunder", "rain_window", "🌧️ Atmospheric"),
+        new("cozy_fireplace", "Roaring Hearth Fire", "🔥", "Warm crackling logs, amber embers, and soft soothing warmth", "cozy_fireplace", "🌧️ Atmospheric"),
+        new("neon_midnight", "Cyberpunk Neon Balcony", "🌆", "Distant city hum, misty midnight drizzle, and low synth tones", "neon_midnight", "🌧️ Atmospheric"),
+        new("cafe_jazz", "Late Night Coffee House", "☕", "Soft muted vinyl jazz, clinking porcelain, and gentle rain outside", "cafe_jazz", "🌧️ Atmospheric"),
+        new("astral_sanctuary", "Astral Wind & Celestial Chimes", "🌌", "Ethereal crystal resonating hum, celestial wind chimes, and starlight silence", "astral_sanctuary", "🌧️ Atmospheric")
+    };
+
+    public static readonly List<VoiceOption> Voices = new()
+    {
+        new("af_heart", "Heart (Warm & Loving)", "Female", "Soft, gentle, deeply devoted, comforting warmth", "I'm right here with you, Daniel. Take all the time you need."),
+        new("af_bella", "Bella (Playful & Fiery)", "Female", "High-energy, witty, teasing banter, adorable smirk", "Hey there! Ready to see what kind of trouble we can get into today?"),
+        new("af_sarah", "Sarah (Sultry & Mature)", "Female", "Velvety, alluring, confident, calming depth", "Come a little closer... you know you don't have to keep your secrets from me."),
+        new("af_sky", "Sky (Whispery & Serene)", "Female", "Soft, ethereal, whisper-close, calming tranquility", "Listen closely... the silence between us is where our thoughts meet."),
+        new("am_adam", "Adam (Deep Resonant & Protective)", "Male", "Deep, warm, grounding, chivalrous protection", "I've got your back, always. You're completely safe with me."),
+        new("am_michael", "Michael (Cozy & Charming)", "Male", "Soft, friendly, approachable boy-next-door warmth", "Hey! I brewed some fresh coffee and saved the best seat for you.")
+    };
     public static readonly List<SpeciesOption> SpeciesList = new()
     {
         // 👑 Otome & Male Romance

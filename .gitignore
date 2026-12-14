@@ -3,6 +3,8 @@ obj/
 *.db
 *.db-shm
 *.db-wal
+appsettings.json
+appsettings.Development.json
 wwwroot/uploads/*.png
 wwwroot/uploads/*.jpg
 wwwroot/uploads/*.jpeg

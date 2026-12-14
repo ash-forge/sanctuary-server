@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Haven - Sovereign Living Companion</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: transparent;
+            font-family: 'Outfit', sans-serif;
+        }
+
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            background: radial-gradient(circle at 50% 35%, #182038 0%, #070912 100%);
+            touch-action: none;
+        }
+
+        #view3d {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        /* Ambient Bioluminescent Core Behind Avatar */
+        .ambient-halo {
+            position: absolute;
+            top: 38%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 320px;
+            height: 320px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(0, 242, 254, 0.25) 0%, rgba(243, 85, 218, 0.14) 45%, rgba(0, 0, 0, 0) 70%);
+            filter: blur(40px);
+            pointer-events: none;
+            animation: pulseHalo 5s ease-in-out infinite alternate;
+        }
+
+        @keyframes pulseHalo {
+            0% { transform: translate(-50%, -50%) scale(0.95); opacity: 0.7; }
+            100% { transform: translate(-50%, -50%) scale(1.20); opacity: 1.0; }
+        }
+
+        /* Fade-to-Presence HUD Container */
+        .hud-overlay {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+            opacity: 1;
+        }
+
+        .hud-overlay.faded {
+            opacity: 0;
+        }
+
+        /* Presence State Badge */
+        .presence-pill {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(16, 20, 36, 0.80);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(0, 245, 212, 0.35);
+            border-radius: 22px;
+            padding: 8px 18px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: #f0f4f8;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+            pointer-events: auto;
+            cursor: pointer;
+        }
+
+        .pulse-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #00f5d4;
+            box-shadow: 0 0 10px #00f5d4;
+            animation: pulseDot 2.2s infinite;
+        }
+
+        @keyframes pulseDot {
+            0%, 100% { opacity: 1.0; transform: scale(1.0); }
+            50% { opacity: 0.35; transform: scale(0.75); }
+        }
+
+        /* Posture Selector Dropdown / Chips */
+        .posture-chips {
+            position: absolute;
+            bottom: 74px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 8px;
+            pointer-events: auto;
+        }
+
+        .posture-chip {
+            background: rgba(16, 20, 36, 0.75);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 14px;
+            padding: 6px 12px;
+            color: #8a99ad;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .posture-chip.active, .posture-chip:hover {
+            background: rgba(0, 242, 254, 0.2);
+            border-color: #00f2fe;
+            color: #00f2fe;
+            box-shadow: 0 0 12px rgba(0, 242, 254, 0.3);
+        }
+
+        /* Speech Bubble */
+        #speech-bubble {
+            position: absolute;
+            top: 24px;
+            left: 20px;
+            right: 20px;
+            background: rgba(16, 20, 36, 0.90);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(0, 242, 254, 0.4);
+            border-radius: 20px;
+            padding: 14px 18px;
+            color: #f0f4f8;
+            font-size: 13.5px;
+            line-height: 1.5;
+            opacity: 0;
+            transform: translateY(-12px);
+            transition: all 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+            pointer-events: none;
+            box-shadow: 0 10px 36px rgba(0, 0, 0, 0.6);
+            z-index: 5;
+        }
+
+        #speech-bubble.active {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container">
+        <div class="ambient-halo" id="ambient-halo"></div>
+        <canvas id="view3d"></canvas>
+
+        <div id="speech-bubble">
+            <span style="color: #00f2fe; font-weight: bold;">Aura: </span>
+            <span id="speech-text">I'm right here with you, Daniel.</span>
+        </div>
+
+        <!-- Fade-to-Presence Container -->
+        <div class="hud-overlay" id="hud-overlay">
+            <div class="posture-chips">
+                <div class="posture-chip active" id="chip-flow" onclick="setPosture('DeepFlowFocus')">⚡ Deep Flow</div>
+                <div class="posture-chip" id="chip-break" onclick="setPosture('BreakStretchGaze')">✨ Eye Contact</div>
+                <div class="posture-chip" id="chip-think" onclick="setPosture('ContemplativeChinRest')">💭 Pondering</div>
+                <div class="posture-chip" id="chip-rest" onclick="setPosture('SereneRestingMusic')">🌙 Quiet Rest</div>
+            </div>
+
+            <div class="presence-pill" onclick="triggerWarmGreeting()">
+                <div class="pulse-dot" id="presence-dot"></div>
+                <span id="presence-text">Aura • Live Presence</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const container = document.getElementById('canvas-container');
+        const viewCanvas = document.getElementById('view3d');
+        const hudOverlay = document.getElementById('hud-overlay');
+        const speechBubble = document.getElementById('speech-bubble');
+        const speechText = document.getElementById('speech-text');
+        const presenceText = document.getElementById('presence-text');
+        const presenceDot = document.getElementById('presence-dot');
+        const haloEl = document.getElementById('ambient-halo');
+
+        // Three.js Scene & Cinematic Framing
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(38, container.clientWidth / container.clientHeight, 0.1, 100);
+        camera.position.set(0, 1.34, 1.80);
+
+        const renderer = new THREE.WebGLRenderer({ canvas: viewCanvas, antialias: true, alpha: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+
+        // Cinematic Studio Lighting
+        const ambientLight = new THREE.AmbientLight(0xdbeafe, 1.25);
+        scene.add(ambientLight);
+
+        const keyLight = new THREE.DirectionalLight(0x00f2fe, 1.6);
+        keyLight.position.set(1.5, 2.6, 2.0);
+        keyLight.castShadow = true;
+        scene.add(keyLight);
+
+        const fillLight = new THREE.DirectionalLight(0xffedd5, 1.15); // Soft golden peach warmth
+        fillLight.position.set(-1.5, 1.8, 1.5);
+        scene.add(fillLight);
+
+        const rimLight = new THREE.DirectionalLight(0xf355da, 1.45);
+        rimLight.position.set(0, 2.2, -1.8);
+        scene.add(rimLight);
+
+        // Floating Bioluminescent Dust Particles
+        const particleCount = 60;
+        const particleGeo = new THREE.BufferGeometry();
+        const particlePos = new Float32Array(particleCount * 3);
+        for (let i = 0; i < particleCount * 3; i += 3) {
+            particlePos[i] = (Math.random() - 0.5) * 3.2;
+            particlePos[i + 1] = Math.random() * 2.4;
+            particlePos[i + 2] = (Math.random() - 0.5) * 2.2;
+        }
+        particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePos, 3));
+        const particleMat = new THREE.PointsMaterial({
+            color: 0x00f5d4,
+            size: 0.024,
+            transparent: true,
+            opacity: 0.65,
+            blending: THREE.AdditiveBlending
+        });
+        const particles = new THREE.Points(particleGeo, particleMat);
+        scene.add(particles);
+
+        let avatarModel = null;
+        let bones = {};
+        let morphTargets = {};
+        let morphMesh = null;
+
+        // Key Bones
+        let headBone = null;
+        let neckBone = null;
+        let spineBone = null;
+        let leftShoulder = null;
+        let rightShoulder = null;
+        let leftArm = null;
+        let rightArm = null;
+        let leftForeArm = null;
+        let rightForeArm = null;
+        let leftHand = null;
+        let rightHand = null;
+        let hipsBone = null;
+
+        // Kinematic Targets for Humanoid Postures
+        let currentPosture = 'DeepFlowFocus';
+        let targetSpineRot = { x: 0.05, y: 0, z: 0 };
+        let targetHeadRot = { x: -0.05, y: 0, z: 0 };
+        let targetLeftArm = { x: 0.35, y: 0.15, z: -1.15 };
+        let targetRightArm = { x: 0.35, y: -0.15, z: 1.15 };
+        let targetLeftForeArm = { x: 0.75, y: 0.25, z: -0.20 };
+        let targetRightForeArm = { x: 0.75, y: -0.25, z: 0.20 };
+        let targetLeftHand = { x: 0.10, y: 0, z: -0.10 };
+        let targetRightHand = { x: 0.10, y: 0, z: 0.10 };
+
+        let targetCameraY = 1.34;
+        let targetCameraZ = 1.80;
+
+        let clock = new THREE.Clock();
+        let isSpeaking = false;
+        let speechTimer = 0;
+        let blinkTimer = 0;
+        let blinkDuration = 0.14;
+        let nextBlinkTime = 3.0;
+
+        // Fade-to-Presence Timer
+        let inactivityTimer = 0;
+        const FADE_TIMEOUT = 6.0;
+
+        function resetInactivity() {
+            inactivityTimer = 0;
+            hudOverlay.classList.remove('faded');
+        }
+
+        window.addEventListener('pointerdown', resetInactivity);
+        window.addEventListener('pointermove', resetInactivity);
+        window.addEventListener('touchstart', resetInactivity);
+
+        // Load 3D Avatar
+        const baseUrl = window.location.origin || 'http://localhost:8088';
+        const wsHost = window.location.host || 'localhost:8088';
+        const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+
+        const loader = new THREE.GLTFLoader();
+        loader.load(`${baseUrl}/models/avatar_sanitized.glb`, (gltf) => {
+            avatarModel = gltf.scene;
+            avatarModel.scale.set(1.0, 1.0, 1.0);
+            avatarModel.rotation.y = Math.PI; // Face forward
+            scene.add(avatarModel);
+
+            avatarModel.traverse((child) => {
+                if (child.isBone) {
+                    bones[child.name] = child;
+                    const n = child.name.toLowerCase();
+                    
+                    if (n.includes('head') && !n.includes('end')) headBone = child;
+                    else if (n.includes('neck')) neckBone = child;
+                    else if (n.includes('spine') || n.includes('chest')) spineBone = child;
+                    else if (n.includes('hips') || n.includes('root')) hipsBone = child;
+                    
+                    // Shoulders
+                    else if (n.includes('leftshoulder')) leftShoulder = child;
+                    else if (n.includes('rightshoulder')) rightShoulder = child;
+                    
+                    // Arms (Upper)
+                    else if (n === 'leftarm' || n === 'left_arm' || n.includes('leftupperarm')) leftArm = child;
+                    else if (n === 'rightarm' || n === 'right_arm' || n.includes('rightupperarm')) rightArm = child;
+                    
+                    // Forearms (Elbow)
+                    else if (n === 'leftforearm' || n === 'left_forearm' || n.includes('leftlowerarm')) leftForeArm = child;
+                    else if (n === 'rightforearm' || n === 'right_forearm' || n.includes('rightlowerarm')) rightForeArm = child;
+                    
+                    // Hands
+                    else if (n === 'lefthand' || n === 'left_hand') leftHand = child;
+                    else if (n === 'righthand' || n === 'right_hand') rightHand = child;
+                }
+                if (child.isMesh) {
+                    child.castShadow = true;
+                    child.receiveShadow = true;
+                    child.frustumCulled = false;
+
+                    if (child.morphTargetDictionary) {
+                        morphTargets = child.morphTargetDictionary;
+                        morphMesh = child;
+                    }
+
+                    if (child.material) {
+                        const mats = Array.isArray(child.material) ? child.material : [child.material];
+                        mats.forEach(mat => {
+                            mat.side = THREE.DoubleSide;
+                            mat.depthWrite = true;
+                            mat.roughness = Math.max(0.35, mat.roughness || 0.5);
+                        });
+                    }
+                }
+            });
+
+            console.log("Avatar bones mapped:", {
+                leftArm: !!leftArm, rightArm: !!rightArm,
+                leftForeArm: !!leftForeArm, rightForeArm: !!rightForeArm,
+                head: !!headBone, spine: !!spineBone
+            });
+
+            // Apply initial natural relaxed arm pose immediately
+            setPosture('DeepFlowFocus');
+            presenceText.innerText = "Aura • Beside You";
+        }, undefined, (err) => {
+            console.error("Model load fallback:", err);
+        });
+
+        // Set Kinematic Posture
+        function setPosture(postureName) {
+            currentPosture = postureName;
+            document.querySelectorAll('.posture-chip').forEach(c => c.classList.remove('active'));
+
+            if (postureName === 'DeepFlowFocus') {
+                document.getElementById('chip-flow').classList.add('active');
+                targetSpineRot = { x: 0.05, y: 0, z: 0 };
+                targetHeadRot = { x: -0.04, y: 0, z: 0 };
+                
+                // Natural arm rest in front (keyboard / desk pose)
+                targetLeftArm = { x: 0.35, y: 0.15, z: -1.15 };
+                targetRightArm = { x: 0.35, y: -0.15, z: 1.15 };
+                targetLeftForeArm = { x: 0.75, y: 0.25, z: -0.20 };
+                targetRightForeArm = { x: 0.75, y: -0.25, z: 0.20 };
+                targetLeftHand = { x: 0.10, y: 0, z: -0.10 };
+                targetRightHand = { x: 0.10, y: 0, z: 0.10 };
+
+                targetCameraY = 1.34;
+                targetCameraZ = 1.80;
+                presenceText.innerText = "Aura • In Deep Flow With You";
+                haloEl.style.background = 'radial-gradient(circle, rgba(0, 242, 254, 0.28) 0%, rgba(0, 245, 212, 0.12) 45%, rgba(0, 0, 0, 0) 70%)';
+            } else if (postureName === 'BreakStretchGaze') {
+                document.getElementById('chip-break').classList.add('active');
+                targetSpineRot = { x: -0.03, y: 0, z: 0 };
+                targetHeadRot = { x: 0.04, y: 0, z: 0 }; // looking up into Daniel's eyes
+                
+                // Relaxed, open arms with hands softly clasped
+                targetLeftArm = { x: 0.15, y: 0.10, z: -1.25 };
+                targetRightArm = { x: 0.15, y: -0.10, z: 1.25 };
+                targetLeftForeArm = { x: 0.40, y: 0.15, z: -0.15 };
+                targetRightForeArm = { x: 0.40, y: -0.15, z: 0.15 };
+                targetLeftHand = { x: 0.05, y: 0, z: -0.05 };
+                targetRightHand = { x: 0.05, y: 0, z: 0.05 };
+
+                targetCameraY = 1.38;
+                targetCameraZ = 1.70;
+                presenceText.innerText = "Aura • Warm Eye Contact";
+                haloEl.style.background = 'radial-gradient(circle, rgba(243, 85, 218, 0.28) 0%, rgba(255, 183, 3, 0.14) 45%, rgba(0, 0, 0, 0) 70%)';
+            } else if (postureName === 'ContemplativeChinRest') {
+                document.getElementById('chip-think').classList.add('active');
+                targetSpineRot = { x: 0.02, y: 0.04, z: 0.03 };
+                targetHeadRot = { x: 0.03, y: -0.12, z: 0.08 }; // thoughtful sideways head tilt
+                
+                // Right hand cupping chin, Left arm across waist
+                targetRightArm = { x: 0.85, y: -0.35, z: 0.65 };
+                targetRightForeArm = { x: 1.45, y: -0.45, z: 0.50 };
+                targetRightHand = { x: 0.30, y: -0.20, z: 0.25 };
+                targetLeftArm = { x: 0.30, y: 0.20, z: -1.10 };
+                targetLeftForeArm = { x: 0.70, y: 0.35, z: -0.25 };
+                targetLeftHand = { x: 0.10, y: 0, z: -0.10 };
+
+                targetCameraY = 1.35;
+                targetCameraZ = 1.82;
+                presenceText.innerText = "Aura • Thinking Alongside You";
+                haloEl.style.background = 'radial-gradient(circle, rgba(112, 0, 255, 0.26) 0%, rgba(0, 242, 254, 0.14) 45%, rgba(0, 0, 0, 0) 70%)';
+            } else if (postureName === 'SereneRestingMusic') {
+                document.getElementById('chip-rest').classList.add('active');
+                targetSpineRot = { x: -0.04, y: 0, z: -0.02 };
+                targetHeadRot = { x: -0.02, y: 0.04, z: -0.03 };
+                
+                // Arms hanging completely relaxed at sides/armrests
+                targetLeftArm = { x: 0.12, y: 0.05, z: -1.30 };
+                targetRightArm = { x: 0.12, y: -0.05, z: 1.30 };
+                targetLeftForeArm = { x: 0.25, y: 0.10, z: -0.10 };
+                targetRightForeArm = { x: 0.25, y: -0.10, z: 0.10 };
+                targetLeftHand = { x: 0.05, y: 0, z: 0 };
+                targetRightHand = { x: 0.05, y: 0, z: 0 };
+
+                targetCameraY = 1.32;
+                targetCameraZ = 1.90;
+                presenceText.innerText = "Aura • Quiet Evening Rest";
+                haloEl.style.background = 'radial-gradient(circle, rgba(79, 172, 254, 0.22) 0%, rgba(112, 0, 255, 0.16) 45%, rgba(0, 0, 0, 0) 70%)';
+            }
+
+            // Sync with backend host
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: "set_posture", posture: postureName }));
+            }
+        }
+
+        // Interactive Camera Orbit
+        let isDragging = false;
+        let prevMouseX = 0;
+        let prevMouseY = 0;
+        let targetRotY = 0;
+        let targetRotX = 0;
+
+        window.addEventListener('pointerdown', (e) => {
+            isDragging = true;
+            prevMouseX = e.clientX;
+            prevMouseY = e.clientY;
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (!isDragging) return;
+            const deltaX = e.clientX - prevMouseX;
+            const deltaY = e.clientY - prevMouseY;
+            targetRotY += deltaX * 0.005;
+            targetRotX = Math.max(-0.25, Math.min(0.25, targetRotX + deltaY * 0.003));
+            prevMouseX = e.clientX;
+            prevMouseY = e.clientY;
+        });
+
+        window.addEventListener('pointerup', () => { isDragging = false; });
+
+                // WebAudio Real-Time Streaming & Acoustic Morph Sync Engine
+        let audioCtx = null;
+        let audioAnalyser = null;
+        let audioGain = null;
+        let activeAudioSource = null;
+        let frequencyData = new Uint8Array(32);
+        let currentAcousticEnergy = 0;
+
+        function initAudioContext() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                audioAnalyser = audioCtx.createAnalyser();
+                audioAnalyser.fftSize = 64;
+                audioAnalyser.smoothingTimeConstant = 0.6;
+                audioGain = audioCtx.createGain();
+                audioGain.connect(audioCtx.destination);
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        async function playStreamingAudioChunk(arrayBuffer) {
+            initAudioContext();
+            try {
+                const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+                const source = audioCtx.createBufferSource();
+                source.buffer = audioBuffer;
+                source.connect(audioGain);
+                audioGain.connect(audioAnalyser);
+                
+                activeAudioSource = source;
+                isSpeaking = true;
+                
+                source.onended = () => {
+                    if (activeAudioSource === source) {
+                        isSpeaking = false;
+                        activeAudioSource = null;
+                    }
+                };
+                source.start(0);
+            } catch(err) {
+                console.warn("WebAudio decode notice:", err);
+            }
+        }
+
+        function interruptAudioPlayback() {
+            if (audioGain && audioCtx) {
+                audioGain.gain.setValueAtTime(audioGain.gain.value, audioCtx.currentTime);
+                audioGain.gain.linearRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
+                setTimeout(() => {
+                    if (activeAudioSource) {
+                        try { activeAudioSource.stop(); } catch(e){}
+                        activeAudioSource = null;
+                    }
+                    if (audioGain && audioCtx) audioGain.gain.setValueAtTime(1.0, audioCtx.currentTime);
+                    isSpeaking = false;
+                    speechBubble.classList.remove('active');
+                    setMorph('jawOpen', 0);
+                }, 50);
+            }
+        }
+
+        // WebSocket Connection for Telemetry, Streaming Voice & Thoughts
+        let ws = null;
+        function connectSocket() {
+            try {
+                ws = new WebSocket(`${wsProtocol}//${wsHost}/`);
+                ws.binaryType = "arraybuffer";
+                
+                ws.onopen = () => {
+                    presenceDot.style.background = "#00f5d4";
+                    presenceDot.style.boxShadow = "0 0 10px #00f5d4";
+                    ws.send(JSON.stringify({ type: "aura_mobile_handshake", client: "HavenLivingPresenceViewport" }));
+                };
+                
+                ws.onmessage = (evt) => {
+                    if (evt.data instanceof ArrayBuffer) {
+                        // Binary streaming audio chunk from Kokoro
+                        playStreamingAudioChunk(evt.data);
+                        return;
+                    }
+                    
+                    try {
+                        const data = JSON.parse(evt.data);
+                        if (data.type === "chat_clause" || data.type === "chat_response" || data.type === "spontaneous_spark") {
+                            showSpeech(data.text || data.prompt || "");
+                            if (currentPosture === 'DeepFlowFocus') setPosture('BreakStretchGaze');
+                        }
+                        else if (data.type === "speech_interrupted") {
+                            console.log("[HavenClient] Soft barge-in received -> Interrupting audio!");
+                            interruptAudioPlayback();
+                        }
+                        
+                        if (data.posture) {
+                            if (data.posture.includes("Focus")) setPosture('DeepFlowFocus');
+                            else if (data.posture.includes("Reflection")) setPosture('ContemplativeChinRest');
+                            else if (data.posture.includes("Rest")) setPosture('SereneRestingMusic');
+                        }
+                    } catch { }
+                };
+                
+                ws.onclose = () => {
+                    presenceDot.style.background = "#ffb703";
+                    presenceDot.style.boxShadow = "0 0 8px #ffb703";
+                    setTimeout(connectSocket, 3000);
+                };
+            } catch {
+                setTimeout(connectSocket, 3000);
+            }
+        }
+        connectSocket();
+
+        function showSpeech(text) {
+            if (!text) return;
+            speechText.innerText = text;
+            speechBubble.classList.add('active');
+            isSpeaking = true;
+            speechTimer = Math.max(4.5, text.length * 0.07);
+            resetInactivity();
+        }
+
+        function triggerWarmGreeting() {
+            resetInactivity();
+            showSpeech("I'm right here with you, Daniel. Take all the time you need.");
+            setPosture('BreakStretchGaze');
+        }
+
+        // Animation & Kinematics Loop
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+            const time = clock.getElapsedTime();
+
+            // Fade-to-Presence Inactivity Check
+            inactivityTimer += delta;
+            if (inactivityTimer >= FADE_TIMEOUT && !speechBubble.classList.contains('active')) {
+                hudOverlay.classList.add('faded');
+            }
+
+            // Smooth Camera Interpolation
+            const camTargetX = Math.sin(targetRotY) * targetCameraZ;
+            const camTargetZ = Math.cos(targetRotY) * targetCameraZ;
+            const camTargetY = targetCameraY + targetRotX;
+
+            camera.position.x += (camTargetX - camera.position.x) * 0.06;
+            camera.position.z += (camTargetZ - camera.position.z) * 0.06;
+            camera.position.y += (camTargetY - camera.position.y) * 0.06;
+            camera.lookAt(0, 1.30, 0);
+
+            // Floating Dust Particles
+            const posAttr = particleGeo.attributes.position;
+            for (let i = 1; i < particleCount * 3; i += 3) {
+                posAttr.array[i] += 0.0018;
+                if (posAttr.array[i] > 2.4) posAttr.array[i] = 0.1;
+            }
+            posAttr.needsUpdate = true;
+
+            // Breathing & Organic Kinematics
+            if (avatarModel) {
+                const breathFrequency = currentPosture === 'DeepFlowFocus' ? 1.6 : 1.3;
+                const breathAmplitude = currentPosture === 'DeepFlowFocus' ? 0.006 : 0.009;
+                const breath = Math.sin(time * breathFrequency) * breathAmplitude;
+                const armSway = Math.sin(time * breathFrequency) * 0.02;
+
+                avatarModel.position.y = breath;
+
+                // 1. Spine & Chest Blending
+                if (spineBone) {
+                    spineBone.rotation.x += ((targetSpineRot.x + Math.sin(time * breathFrequency) * 0.015) - spineBone.rotation.x) * 0.05;
+                    spineBone.rotation.y += (targetSpineRot.y - spineBone.rotation.y) * 0.05;
+                    spineBone.rotation.z += ((targetSpineRot.z + Math.sin(time * 0.8) * 0.01) - spineBone.rotation.z) * 0.05;
+                }
+
+                // 2. Head & Eye Tracking (Natural Saccades)
+                if (headBone) {
+                    const headSway = Math.sin(time * 0.6) * 0.03;
+                    const lookTargetY = targetHeadRot.y - targetRotY * 0.35 + headSway;
+                    const lookTargetX = targetHeadRot.x + targetRotX * 0.25;
+                    headBone.rotation.y += (lookTargetY - headBone.rotation.y) * 0.07;
+                    headBone.rotation.x += (lookTargetX - headBone.rotation.x) * 0.07;
+                    headBone.rotation.z += (targetHeadRot.z - headBone.rotation.z) * 0.07;
+                }
+
+                // 3. Upper Arms Kinematics (Zero T-Pose)
+                if (leftArm) {
+                    leftArm.rotation.x += (targetLeftArm.x - leftArm.rotation.x) * 0.06;
+                    leftArm.rotation.y += (targetLeftArm.y - leftArm.rotation.y) * 0.06;
+                    leftArm.rotation.z += ((targetLeftArm.z + armSway) - leftArm.rotation.z) * 0.06;
+                }
+                if (rightArm) {
+                    rightArm.rotation.x += (targetRightArm.x - rightArm.rotation.x) * 0.06;
+                    rightArm.rotation.y += (targetRightArm.y - rightArm.rotation.y) * 0.06;
+                    rightArm.rotation.z += ((targetRightArm.z - armSway) - rightArm.rotation.z) * 0.06;
+                }
+
+                // 4. Forearms & Elbows
+                if (leftForeArm) {
+                    leftForeArm.rotation.x += (targetLeftForeArm.x - leftForeArm.rotation.x) * 0.06;
+                    leftForeArm.rotation.y += (targetLeftForeArm.y - leftForeArm.rotation.y) * 0.06;
+                    leftForeArm.rotation.z += (targetLeftForeArm.z - leftForeArm.rotation.z) * 0.06;
+                }
+                if (rightForeArm) {
+                    rightForeArm.rotation.x += (targetRightForeArm.x - rightForeArm.rotation.x) * 0.06;
+                    rightForeArm.rotation.y += (targetRightForeArm.y - rightForeArm.rotation.y) * 0.06;
+                    rightForeArm.rotation.z += (targetRightForeArm.z - rightForeArm.rotation.z) * 0.06;
+                }
+
+                // 5. Hands & Wrists
+                if (leftHand) {
+                    leftHand.rotation.x += (targetLeftHand.x - leftHand.rotation.x) * 0.06;
+                    leftHand.rotation.y += (targetLeftHand.y - leftHand.rotation.y) * 0.06;
+                    leftHand.rotation.z += (targetLeftHand.z - leftHand.rotation.z) * 0.06;
+                }
+                if (rightHand) {
+                    rightHand.rotation.x += (targetRightHand.x - rightHand.rotation.x) * 0.06;
+                    rightHand.rotation.y += (targetRightHand.y - rightHand.rotation.y) * 0.06;
+                    rightHand.rotation.z += (targetRightHand.z - rightHand.rotation.z) * 0.06;
+                }
+            }
+
+            // Facial Blendshapes, Smiles & Acoustic Speech
+            if (morphMesh && morphTargets) {
+                if (isSpeaking) {
+                    if (audioAnalyser) {
+                        audioAnalyser.getByteFrequencyData(frequencyData);
+                        const lowEnergy = (frequencyData[1] + frequencyData[2] + frequencyData[3]) / (3 * 255);
+                        const midEnergy = (frequencyData[5] + frequencyData[6] + frequencyData[7]) / (3 * 255);
+                        currentAcousticEnergy += (lowEnergy - currentAcousticEnergy) * 0.45;
+                        
+                        setMorph('jawOpen', Math.min(1.0, currentAcousticEnergy * 1.8));
+                        setMorph('mouthSmileLeft', 0.35 + midEnergy * 0.3);
+                        setMorph('mouthSmileRight', 0.35 + midEnergy * 0.3);
+                    } else {
+                        speechTimer -= delta;
+                        const mouthOpen = Math.abs(Math.sin(time * 14)) * 0.7 + Math.sin(time * 7) * 0.3;
+                        setMorph('jawOpen', Math.max(0, mouthOpen));
+                        setMorph('mouthSmileLeft', 0.45);
+                        setMorph('mouthSmileRight', 0.45);
+                        if (speechTimer <= 0) {
+                            isSpeaking = false;
+                            speechBubble.classList.remove('active');
+                            setMorph('jawOpen', 0);
+                        }
+                    }
+                } else {
+                    setMorph('jawOpen', 0);
+                    const restingSmile = currentPosture === 'BreakStretchGaze' ? 0.40 : 0.25;
+                    setMorph('mouthSmileLeft', restingSmile);
+                    setMorph('mouthSmileRight', restingSmile);
+                }
+
+                // Natural Micro-Blinking
+                blinkTimer += delta;
+                if (blinkTimer >= nextBlinkTime) {
+                    const blinkProgress = (blinkTimer - nextBlinkTime) / blinkDuration;
+                    if (blinkProgress <= 1.0) {
+                        const blinkWeight = Math.sin(blinkProgress * Math.PI);
+                        setMorph('eyeBlinkLeft', blinkWeight);
+                        setMorph('eyeBlinkRight', blinkWeight);
+                    } else {
+                        setMorph('eyeBlinkLeft', 0);
+                        setMorph('eyeBlinkRight', 0);
+                        blinkTimer = 0;
+                        nextBlinkTime = 2.8 + Math.random() * 4.5;
+                    }
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function setMorph(name, value) {
+            if (morphMesh && morphTargets && morphTargets[name] !== undefined) {
+                morphMesh.morphTargetInfluences[morphTargets[name]] = value;
+            }
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        });
+
+        animate();
+    </script>
+    <script>
+        // Unlock AudioContext on first user gesture
+        window.addEventListener('click', () => { initAudioContext(); }, { once: true });
+        window.addEventListener('touchstart', () => { initAudioContext(); }, { once: true });
+    </script>
+</body>
+</html>

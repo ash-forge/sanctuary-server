@@ -44,7 +44,7 @@ def main():
     voice = args.voice.strip()
 
     # Kokoro voice check
-    kokoro_voices = ["af_bella", "af_nicole", "af_sarah", "af_sky", "am_adam", "am_michael", "bf_emma", "bf_isabella", "bm_george", "bm_lewis", "af"]
+    kokoro_voices = ["af_heart", "af_bella", "af_nicole", "af_sarah", "af_sky", "am_adam", "am_michael", "bf_emma", "bf_isabella", "bm_george", "bm_lewis", "af"]
     if voice.lower() in kokoro_voices:
         synthesize_kokoro(cleaned, voice.lower(), args.output)
     else:
