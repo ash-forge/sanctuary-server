@@ -37,6 +37,7 @@ public class ChatController : ControllerBase
     [HttpGet("history/{conversationId}")]
     public async Task<IActionResult> GetHistory(string conversationId)
     {
+        await _db.ReconcileGalleryForConversation(conversationId);
         var msgs = await _db.GetMessages(conversationId, 100);
         if (msgs.Count == 0 && conversationId.StartsWith("session_"))
         {
@@ -263,6 +264,7 @@ public class ChatController : ControllerBase
         (cleanReply, _) = await memEngine.CommitRememberTagsAsync(cardId, cleanReply);
 
         string? triggerSelfieUrl = null;
+        string? triggerSelfiePrompt = null;
         if (SmartSelfieEngine.ShouldAutoTriggerSelfie(userMessage) || rawReply.Contains("[SELFIE", StringComparison.OrdinalIgnoreCase))
         {
             if (await _sd.IsSdAvailableAsync())
@@ -271,24 +273,25 @@ public class ChatController : ControllerBase
                 var selfiePrompt = await SmartSelfieEngine.GenerateContextualSelfiePromptAsync(rawReply, userMessage, card.VisualAnchor, wardrobe, card.Name);
                 var (selfieUrl, _) = await _sd.GenerateImageAsync(selfiePrompt, "", 512, 640);
                 triggerSelfieUrl = selfieUrl;
-
-                if (!string.IsNullOrEmpty(selfieUrl))
-                {
-                    await _db.SaveGalleryItem(new GalleryItem
-                    {
-                        Id = Guid.NewGuid().ToString(),
-                        CardId = cardId,
-                        ImageUrl = selfieUrl,
-                        Prompt = selfiePrompt,
-                        Caption = $"Surprise Selfie from {card.Name} ❤️",
-                        IsFavorite = false
-                    });
-                }
+                triggerSelfiePrompt = selfiePrompt;
             }
         }
 
+        // Write chat message before gallery entry so live cross-device polls never race reconciliation
         var asstUuid = !string.IsNullOrEmpty(messageUuid) ? $"asst_{messageUuid}" : null;
         await _db.AddMessage(convId, "assistant", cleanReply, asstUuid, cardId, triggerSelfieUrl);
+        if (!string.IsNullOrEmpty(triggerSelfieUrl))
+        {
+            await _db.SaveGalleryItem(new GalleryItem
+            {
+                Id = Guid.NewGuid().ToString(),
+                CardId = cardId,
+                ImageUrl = triggerSelfieUrl,
+                Prompt = triggerSelfiePrompt ?? "",
+                Caption = $"Surprise Selfie from {card.Name} ❤️",
+                IsFavorite = false
+            });
+        }
         await _db.AddRelationshipXp(cardId, 5);
         var msgId = await _db.GetLastMessageId(convId);
 

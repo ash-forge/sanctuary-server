@@ -112,9 +112,15 @@ public class PartnerController : ControllerBase
             });
         }
 
-        // Save to 64-bit HMB Gallery partition AND Chat History so Web UI & Android stay 100% synced
+        // Save to Chat History before Gallery so live cross-device polls stay 100% synced with zero race window
         var replyText = "Here's a selfie for you babe! ❤️";
         var convId = $"session_{cardId}";
+        var existingMsgs = await _db.GetMessages(convId, 1);
+        if (existingMsgs.Count == 0 && !string.IsNullOrWhiteSpace(card.FirstMsg))
+        {
+            await _db.AddMessage(convId, "assistant", card.FirstMsg, null, cardId);
+        }
+
         var galleryItem = new GalleryItem
         {
             Id = Guid.NewGuid().ToString(),
@@ -124,8 +130,8 @@ public class PartnerController : ControllerBase
             Caption = $"Selfie in {setting} ({outfit}) ❤️",
             IsFavorite = true
         };
+        await _db.AddMessage(convId, "assistant", replyText, $"gallery_{galleryItem.Id}", cardId, selfieUrl);
         await _db.SaveGalleryItem(galleryItem);
-        await _db.AddMessage(convId, "assistant", replyText, null, cardId, selfieUrl);
         await _db.AddRelationshipXp(cardId, 15);
         var msgId = await _db.GetLastMessageId(convId);
 
@@ -146,6 +152,12 @@ public class PartnerController : ControllerBase
         var gift = string.IsNullOrWhiteSpace(dto.GiftName) ? "Flowers" : dto.GiftName;
         var convId = $"session_{cardId}";
         var reply = $"Aww, thank you so much for the {gift}! You're the best, babe. ❤️";
+
+        var existingMsgs = await _db.GetMessages(convId, 1);
+        if (existingMsgs.Count == 0 && !string.IsNullOrWhiteSpace(card.FirstMsg))
+        {
+            await _db.AddMessage(convId, "assistant", card.FirstMsg, null, cardId);
+        }
 
         await _db.AddMessage(convId, "user", $"*Gives {card.Name} {gift}*", null, cardId);
         await _db.AddMessage(convId, "assistant", reply, null, cardId);

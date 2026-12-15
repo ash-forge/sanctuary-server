@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -33,6 +34,8 @@ public class Database
         PropertyNameCaseInsensitive = true
     };
 
+    private readonly object _reconcileLock = new();
+
     public HmbVaultEngine Vault { get; }
     public string DbPath => Vault.VaultPath;
 
@@ -57,6 +60,7 @@ public class Database
 
         Vault = new HmbVaultEngine(vaultPath);
         EnsureSeedData();
+        ReconcileAllGalleriesWithChatHistory();
     }
 
     private sealed class StoredConversation
@@ -475,8 +479,26 @@ public class Database
         return Task.FromResult(recs);
     }
 
-    public Task<bool> DeleteMessage(int id) =>
-        Task.FromResult(Vault.RemoveById((ulong)id));
+    public Task<bool> DeleteMessage(int id)
+    {
+        var rec = Vault.FindFirst(r => r.Category == CatMessage && r.Id == (ulong)id);
+        if (rec != null)
+        {
+            var msg = TryDeserialize<StoredMessage>(rec.TextContent);
+            if (msg != null && !string.IsNullOrWhiteSpace(msg.CardId))
+            {
+                var dismissKeys = new List<string>();
+                if (IsValidGalleryImageUrl(msg.ImageUrl))
+                    dismissKeys.Add(msg.ImageUrl!.Trim());
+                if (!string.IsNullOrWhiteSpace(msg.MsgUuid) && msg.MsgUuid.StartsWith("gallery_", StringComparison.OrdinalIgnoreCase))
+                    dismissKeys.Add(msg.MsgUuid.Trim());
+
+                if (dismissKeys.Count > 0)
+                    RecordDismissedGalleryKeys(msg.CardId, dismissKeys);
+            }
+        }
+        return Task.FromResult(Vault.RemoveById((ulong)id));
+    }
 
     public Task<bool> UpdateMessage(int id, string content)
     {
@@ -512,8 +534,11 @@ public class Database
         Vault.BatchWrite(batch =>
         {
             var now = NowIso();
+            var resetUtc = DateTime.UtcNow.ToString("O");
             foreach (var c in cards)
             {
+                batch.Upsert(CatSetting, $"reset_at_{c.Id}", resetUtc);
+                batch.Upsert(CatSetting, $"dismissed_gallery_{c.Id}", "[]");
                 if (string.IsNullOrWhiteSpace(c.FirstMsg)) continue;
                 var convId = $"session_{c.Id}";
                 batch.Upsert(CatConversation, convId, JsonSerializer.Serialize(new StoredConversation
@@ -537,6 +562,9 @@ public class Database
         Vault.BatchWrite(batch =>
         {
             var now = NowIso();
+            var resetUtc = DateTime.UtcNow.ToString("O");
+            batch.Upsert(CatSetting, $"reset_at_{cardId}", resetUtc);
+            batch.Upsert(CatSetting, $"dismissed_gallery_{cardId}", "[]");
             batch.Upsert(CatConversation, convId, JsonSerializer.Serialize(new StoredConversation
             {
                 Id = convId, CardId = cardId, Title = "Private Session", CreatedAt = now, UpdatedAt = now
@@ -626,15 +654,258 @@ public class Database
         return Task.CompletedTask;
     }
 
+    private static bool IsValidGalleryImageUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url)
+        && !string.Equals(url.Trim(), "null", StringComparison.OrdinalIgnoreCase)
+        && !url.Trim().EndsWith("/default_partner_portrait.png", StringComparison.OrdinalIgnoreCase);
+
+    private static DateTime GetGalleryItemUtc(HmbRecord rec, Models.GalleryItem g)
+    {
+        if (g.CreatedAt != default)
+        {
+            return g.CreatedAt.Kind switch
+            {
+                DateTimeKind.Utc => g.CreatedAt,
+                DateTimeKind.Local => g.CreatedAt.ToUniversalTime(),
+                _ => DateTime.SpecifyKind(g.CreatedAt, DateTimeKind.Utc)
+            };
+        }
+        return DateTimeOffset.FromUnixTimeMilliseconds(rec.TimestampUs / 1000).UtcDateTime;
+    }
+
+    private HashSet<string> GetDismissedGalleryKeys(string cardId)
+    {
+        var rec = Vault.FindFirst(r => r.Category == CatSetting && r.ConceptName == $"dismissed_gallery_{cardId}");
+        if (rec == null || string.IsNullOrWhiteSpace(rec.TextContent))
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = TryDeserialize<List<string>>(rec.TextContent);
+        return list != null
+            ? new HashSet<string>(list.Where(s => !string.IsNullOrWhiteSpace(s)), StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private void RecordDismissedGalleryKeys(string cardId, IEnumerable<string> keys)
+    {
+        lock (_reconcileLock)
+        {
+            var set = GetDismissedGalleryKeys(cardId);
+            bool changed = false;
+            foreach (var k in keys)
+            {
+                if (!string.IsNullOrWhiteSpace(k) && set.Add(k.Trim()))
+                    changed = true;
+            }
+            if (changed)
+            {
+                Vault.UpsertByCategoryAndConcept(CatSetting, $"dismissed_gallery_{cardId}", JsonSerializer.Serialize(set.ToList(), JsonOpts));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Startup cleanup + timeless bidirectional sync between 64-bit HMB Gallery (Moments)
+    /// and Companion Chat histories across all companions.
+    /// </summary>
+    private void ReconcileAllGalleriesWithChatHistory()
+    {
+        // Permanently prune legacy broken placeholder gallery records
+        Vault.RemoveWhere(r =>
+        {
+            if (r.Category != CatGallery) return false;
+            var g = TryDeserialize<Models.GalleryItem>(r.TextContent);
+            return g == null || !IsValidGalleryImageUrl(g.ImageUrl);
+        });
+
+        var cardIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var rec in Vault.Query(r => r.Category == CatGallery))
+        {
+            var g = TryDeserialize<Models.GalleryItem>(rec.TextContent);
+            if (g != null && !string.IsNullOrWhiteSpace(g.CardId))
+                cardIds.Add(g.CardId);
+        }
+        foreach (var rec in Vault.Query(r => r.Category == CatMessage))
+        {
+            if (rec.ConceptName.StartsWith("session_", StringComparison.Ordinal))
+            {
+                var cid = rec.ConceptName["session_".Length..];
+                if (!string.IsNullOrWhiteSpace(cid)) cardIds.Add(cid);
+            }
+        }
+
+        foreach (var cardId in cardIds)
+        {
+            ReconcileGalleryForConversationInternal($"session_{cardId}");
+        }
+    }
+
+    /// <summary>
+    /// Ensures all valid Moments/Gallery photos and Chat media for a companion session are
+    /// bidirectionally synced regardless of when they were generated, while respecting
+    /// explicit chat resets and individually deleted chat messages.
+    /// </summary>
+    public Task<int> ReconcileGalleryForConversation(string conversationId) =>
+        Task.FromResult(ReconcileGalleryForConversationInternal(conversationId));
+
+    private int ReconcileGalleryForConversationInternal(string conversationId)
+    {
+        if (string.IsNullOrWhiteSpace(conversationId) || !conversationId.StartsWith("session_", StringComparison.Ordinal))
+            return 0;
+
+        var cardId = conversationId["session_".Length..];
+        if (string.IsNullOrWhiteSpace(cardId)) return 0;
+
+        lock (_reconcileLock)
+        {
+            var galleryRecords = Vault.Query(r => r.Category == CatGallery)
+                .Select(r => (Rec: r, Item: TryDeserialize<Models.GalleryItem>(r.TextContent)))
+                .Where(x => x.Item != null && x.Item.CardId == cardId && IsValidGalleryImageUrl(x.Item.ImageUrl))
+                .Select(x => (x.Rec, Item: x.Item!, Utc: GetGalleryItemUtc(x.Rec, x.Item!)))
+                .OrderBy(x => x.Utc)
+                .ThenBy(x => x.Rec.Id)
+                .ToList();
+
+            var msgRecords = Vault.Query(r => r.Category == CatMessage && r.ConceptName == conversationId)
+                .OrderBy(r => r.Id)
+                .Select(r => (Rec: r, Msg: TryDeserialize<StoredMessage>(r.TextContent)))
+                .Where(x => x.Msg != null)
+                .Select(x => (x.Rec, Msg: x.Msg!))
+                .ToList();
+
+            if (galleryRecords.Count == 0 && msgRecords.Count == 0)
+                return 0;
+
+            DateTime? resetAtUtc = null;
+            var resetRec = Vault.FindFirst(r => r.Category == CatSetting && r.ConceptName == $"reset_at_{cardId}");
+            if (resetRec != null && DateTime.TryParse(resetRec.TextContent, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedReset))
+            {
+                resetAtUtc = parsedReset.Kind == DateTimeKind.Utc ? parsedReset : parsedReset.ToUniversalTime();
+            }
+
+            var dismissed = GetDismissedGalleryKeys(cardId);
+
+            // Track what already exists in Chat
+            var chatImageUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var chatUuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (_, m) in msgRecords)
+            {
+                if (IsValidGalleryImageUrl(m.ImageUrl)) chatImageUrls.Add(m.ImageUrl!.Trim());
+                if (!string.IsNullOrWhiteSpace(m.MsgUuid)) chatUuids.Add(m.MsgUuid.Trim());
+            }
+
+            // Track what already exists in Gallery
+            var galleryImageUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (_, item, _) in galleryRecords)
+            {
+                galleryImageUrls.Add(item.ImageUrl.Trim());
+            }
+
+            // Direction 1: Gallery -> Chat (backfill any valid Moments selfie not yet in Chat)
+            var missingInChat = new List<(Models.GalleryItem Item, DateTime Utc)>();
+            var queuedChatUrls = new HashSet<string>(chatImageUrls, StringComparer.OrdinalIgnoreCase);
+            foreach (var (_, item, utc) in galleryRecords)
+            {
+                var normUrl = item.ImageUrl.Trim();
+                var galleryUuid = $"gallery_{item.Id}";
+                if (queuedChatUrls.Contains(normUrl) || chatUuids.Contains(galleryUuid))
+                    continue;
+                if (dismissed.Contains(normUrl) || dismissed.Contains(galleryUuid))
+                    continue;
+                if (resetAtUtc.HasValue && utc <= resetAtUtc.Value)
+                    continue;
+
+                queuedChatUrls.Add(normUrl);
+                missingInChat.Add((item, utc));
+            }
+
+            // Direction 2: Chat -> Gallery (ensure any Chat image is also visible in Moments)
+            var missingInGallery = new List<Models.GalleryItem>();
+            var queuedGalleryUrls = new HashSet<string>(galleryImageUrls, StringComparer.OrdinalIgnoreCase);
+            foreach (var (rec, m) in msgRecords)
+            {
+                if (!IsValidGalleryImageUrl(m.ImageUrl)) continue;
+                var normUrl = m.ImageUrl!.Trim();
+                if (queuedGalleryUrls.Contains(normUrl)) continue;
+
+                queuedGalleryUrls.Add(normUrl);
+                var createdUtc = DateTimeOffset.FromUnixTimeMilliseconds(rec.TimestampUs / 1000).UtcDateTime;
+                missingInGallery.Add(new Models.GalleryItem
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    CardId = cardId,
+                    ImageUrl = normUrl,
+                    Prompt = "",
+                    Caption = !string.IsNullOrWhiteSpace(m.Content) ? m.Content : "Shared Moment ❤️",
+                    IsFavorite = false,
+                    CreatedAt = createdUtc
+                });
+            }
+
+            if (missingInChat.Count == 0 && missingInGallery.Count == 0)
+                return 0;
+
+            var cardRec = Vault.FindFirst(r => r.Category == CatCard && r.ConceptName == cardId);
+            var card = cardRec != null ? TryDeserialize<Models.CharacterCard>(cardRec.TextContent) : null;
+            var convRec = Vault.FindFirst(r => r.Category == CatConversation && r.ConceptName == conversationId);
+            var now = NowIso();
+            var convObj = convRec != null
+                ? TryDeserialize<StoredConversation>(convRec.TextContent) ?? new StoredConversation { Id = conversationId, CardId = cardId, CreatedAt = now }
+                : new StoredConversation { Id = conversationId, CardId = cardId, CreatedAt = now };
+            convObj.UpdatedAt = now;
+
+            Vault.BatchWrite(batch =>
+            {
+                if (missingInChat.Count > 0)
+                {
+                    batch.Upsert(CatConversation, conversationId, JsonSerializer.Serialize(convObj, JsonOpts));
+
+                    // Preserve the companion's opening greeting at the top if this session had no messages yet
+                    if (msgRecords.Count == 0 && card != null && !string.IsNullOrWhiteSpace(card.FirstMsg))
+                    {
+                        batch.Add(CatMessage, conversationId, JsonSerializer.Serialize(new StoredMessage
+                        {
+                            ConversationId = conversationId,
+                            CardId = cardId,
+                            Role = "assistant",
+                            Content = card.FirstMsg,
+                            CreatedAt = missingInChat[0].Utc.ToString("yyyy-MM-dd HH:mm:ss")
+                        }, JsonOpts));
+                    }
+
+                    foreach (var (item, utc) in missingInChat)
+                    {
+                        var caption = !string.IsNullOrWhiteSpace(item.Caption)
+                            ? item.Caption
+                            : "Here's a selfie for you! ❤️";
+                        batch.Add(CatMessage, conversationId, JsonSerializer.Serialize(new StoredMessage
+                        {
+                            ConversationId = conversationId,
+                            CardId = cardId,
+                            Role = "assistant",
+                            Content = caption,
+                            MsgUuid = $"gallery_{item.Id}",
+                            ImageUrl = item.ImageUrl.Trim(),
+                            CreatedAt = utc.ToString("yyyy-MM-dd HH:mm:ss")
+                        }, JsonOpts));
+                    }
+                }
+
+                foreach (var g in missingInGallery)
+                {
+                    batch.Upsert(CatGallery, g.Id, JsonSerializer.Serialize(g, JsonOpts));
+                }
+            });
+
+            return missingInChat.Count + missingInGallery.Count;
+        }
+    }
+
     public Task<List<Models.GalleryItem>> GetGalleryItems(string cardId)
     {
+        ReconcileGalleryForConversationInternal($"session_{cardId}");
         var list = Vault.Query(r => r.Category == CatGallery)
             .OrderByDescending(r => r.TimestampUs)
             .Select(r => TryDeserialize<Models.GalleryItem>(r.TextContent))
-            .Where(g => g != null
-                && g.CardId == cardId
-                && !string.IsNullOrWhiteSpace(g.ImageUrl)
-                && !g.ImageUrl.EndsWith("/default_partner_portrait.png", StringComparison.OrdinalIgnoreCase))
+            .Where(g => g != null && g.CardId == cardId && IsValidGalleryImageUrl(g.ImageUrl))
             .Cast<Models.GalleryItem>()
             .ToList();
         return Task.FromResult(list);
