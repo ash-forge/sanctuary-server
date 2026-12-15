@@ -1791,7 +1791,8 @@ async function loadLocalLlmModels() {
         if (!resp.ok) return;
         const data = await resp.json();
         cachedLocalLlmModels = data.models || [];
-        cachedLocalLlmEngine = data.activeEngine || 'standby';
+        const hw = data.hardwareBackend ? ` · ${data.hardwareBackend}` : '';
+        cachedLocalLlmEngine = `${data.activeEngine || 'standby'}${hw}`;
         if (badge) badge.textContent = `${cachedLocalLlmModels.length} GGUF${cachedLocalLlmModels.length === 1 ? '' : 's'}`;
 
         if (cachedLocalLlmModels.length === 0) {
@@ -1939,10 +1940,10 @@ async function selectLocalLlmModel(modelPath, modelName) {
             body: JSON.stringify({ modelPath })
         });
         const data = await resp.json();
-        if (data.ok) {
-            showToast(data.message || `Switched to ${modelName}`, 'success');
+        if (resp.ok && data.ok) {
+            showToast(data.message || `Hot-swapped to ${modelName}`, 'success');
         } else {
-            showToast(data.error || data.message || 'Model switch initiated.', 'info');
+            showToast(data.error || data.message || `Failed to load ${modelName}.`, 'error');
         }
         await loadLocalLlmModels();
         await checkHealth();

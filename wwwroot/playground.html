@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Sanctuary - Raw Model Playground (Haven-Chat v5.0)</title>
+  <title>Sanctuary - Sovereign Model Playground (haven-cpp)</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
     :root {
       --bg: #0d0f18;
-      --card-bg: rgba(26, 31, 51, 0.7);
+      --card-bg: rgba(26, 31, 51, 0.72);
       --accent: #8b5cf6;
       --accent-hover: #7c3aed;
       --text: #f3f4f6;
@@ -16,32 +16,33 @@
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background: var(--bg); color: var(--text); padding: 24px; min-height: 100vh; display: flex; flex-direction: column; }
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-    h1 { font-size: 1.5rem; display: flex; align-items: center; gap: 10px; }
-    .badge { background: rgba(139, 92, 246, 0.2); color: var(--accent); padding: 4px 10px; border-radius: 9999px; font-size: 0.8rem; border: 1px solid var(--accent); }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+    h1 { font-size: 1.45rem; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .badge { background: rgba(139, 92, 246, 0.2); color: #c4b5fd; padding: 4px 12px; border-radius: 9999px; font-size: 0.8rem; border: 1px solid var(--accent); }
     .container { display: grid; grid-template-columns: 320px 1fr; gap: 20px; flex: 1; }
-    .sidebar { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 18px; backdrop-filter: blur(16px); display: flex; flex-direction: column; gap: 16px; }
+    @media (max-width: 840px) { .container { grid-template-columns: 1fr; } }
+    .sidebar { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 18px; backdrop-filter: blur(16px); display: flex; flex-direction: column; gap: 14px; }
     .main { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 18px; backdrop-filter: blur(16px); display: flex; flex-direction: column; }
     label { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 6px; display: block; font-weight: 500; }
-    textarea, input, select { width: 100%; background: rgba(13, 15, 24, 0.8); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 10px; font-size: 0.9rem; outline: none; }
-    textarea:focus, input:focus { border-color: var(--accent); }
-    .controls { display: flex; gap: 10px; margin-top: 10px; }
+    textarea, input, select { width: 100%; background: rgba(13, 15, 24, 0.85); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 10px; font-size: 0.9rem; outline: none; }
+    textarea:focus, input:focus, select:focus { border-color: var(--accent); }
     button { background: var(--accent); color: white; border: none; padding: 10px 18px; border-radius: 8px; cursor: pointer; font-weight: 600; transition: background 0.2s; }
     button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
     button.secondary { background: rgba(255, 255, 255, 0.1); }
-    button.secondary:hover { background: rgba(255, 255, 255, 0.15); }
-    .chat-box { flex: 1; overflow-y: auto; padding: 14px; background: rgba(13, 15, 24, 0.5); border-radius: 8px; border: 1px solid var(--border); margin-bottom: 14px; display: flex; flex-direction: column; gap: 12px; }
-    .msg { padding: 12px 16px; border-radius: 10px; max-width: 85%; line-height: 1.5; white-space: pre-wrap; font-size: 0.95rem; }
+    button.secondary:hover { background: rgba(255, 255, 255, 0.16); }
+    .chat-box { flex: 1; min-height: 360px; overflow-y: auto; padding: 14px; background: rgba(13, 15, 24, 0.5); border-radius: 8px; border: 1px solid var(--border); margin-bottom: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .msg { padding: 12px 16px; border-radius: 10px; max-width: 85%; line-height: 1.55; white-space: pre-wrap; font-size: 0.95rem; }
     .msg.user { background: #4338ca; align-self: flex-end; color: white; }
-    .msg.model { background: #1e293b; align-self: flex-start; border: 1px solid rgba(255, 255, 255, 0.05); }
-    .msg.system { background: rgba(255, 255, 255, 0.05); align-self: center; font-size: 0.8rem; color: var(--text-muted); max-width: 100%; text-align: center; }
+    .msg.model { background: #1e293b; align-self: flex-start; border: 1px solid rgba(255, 255, 255, 0.06); }
+    .msg.system { background: rgba(255, 255, 255, 0.05); align-self: center; font-size: 0.82rem; color: var(--text-muted); max-width: 100%; text-align: center; }
     .input-row { display: flex; gap: 10px; }
-    .slider-val { float: right; color: var(--accent); font-weight: bold; }
+    .slider-val { float: right; color: #c4b5fd; font-weight: bold; }
   </style>
 </head>
 <body>
   <header>
-    <h1>🧠 Sanctuary Raw Model Playground <span class="badge">haven-chat-v5.0.gguf (Port 11438)</span></h1>
+    <h1>🧠 Sanctuary Sovereign Playground <span class="badge" id="engineBadge">Connecting to haven-cpp…</span></h1>
     <div style="display: flex; gap: 16px; font-size: 0.9rem;">
       <a href="/matrix.html" style="color: #ec4899; text-decoration: none; font-weight: 600;">✨ Fantasy Matrix Studio</a>
       <a href="/" style="color: var(--text-muted); text-decoration: none;">← Back to Sanctuary Chat</a>
@@ -52,13 +53,13 @@
     <div class="sidebar">
       <div>
         <label>System Prompt</label>
-        <textarea id="sysPrompt" rows="6">You are Alison, a 22-year-old intersex diner cook living with your partner. You have a soft feminine body with breasts and hips, alongside a sensitive, functional 7-inch cock and testicles. You were caught stroking your cock in your room. When asked, you honestly confess your body and desires without deflection.</textarea>
+        <textarea id="sysPrompt" rows="6">You are an atmospheric dark-fantasy narrator and character roleplayer. Write vivid sensory prose with distinct dialogue and zero assistant clichés.</textarea>
       </div>
 
       <div>
         <label>Preset Personas</label>
         <select id="presetSelect" onchange="applyPreset()">
-          <option value="alison">Alison (Futanari / Intersex Roommate)</option>
+          <option value="fantasy">Dark Fantasy Narrator (Default)</option>
           <option value="chloe">Chloe (Catgirl / Kemonomimi)</option>
           <option value="yuki">Yuki (9-Tailed Kitsune Guardian)</option>
           <option value="lilith">Lilith (Succubus / Demon Queen)</option>
@@ -67,13 +68,23 @@
       </div>
 
       <div>
-        <label>Temperature <span class="slider-val" id="tempVal">0.7</span></label>
-        <input type="range" id="temp" min="0" max="1.5" step="0.05" value="0.7" oninput="document.getElementById('tempVal').innerText = this.value">
+        <label>Temperature <span class="slider-val" id="tempVal">0.85</span></label>
+        <input type="range" id="temp" min="0" max="1.5" step="0.05" value="0.85" oninput="document.getElementById('tempVal').innerText = this.value">
       </div>
 
       <div>
-        <label>Top-P <span class="slider-val" id="toppVal">0.9</span></label>
-        <input type="range" id="topp" min="0" max="1" step="0.05" value="0.9" oninput="document.getElementById('toppVal').innerText = this.value">
+        <label>Top-P <span class="slider-val" id="toppVal">0.95</span></label>
+        <input type="range" id="topp" min="0.1" max="1" step="0.05" value="0.95" oninput="document.getElementById('toppVal').innerText = this.value">
+      </div>
+
+      <div>
+        <label>Min-P <span class="slider-val" id="minpVal">0.05</span></label>
+        <input type="range" id="minp" min="0" max="0.5" step="0.01" value="0.05" oninput="document.getElementById('minpVal').innerText = this.value">
+      </div>
+
+      <div>
+        <label>DRY Anti-Repetition <span class="slider-val" id="dryVal">0.80</span></label>
+        <input type="range" id="dry" min="0" max="2.0" step="0.05" value="0.80" oninput="document.getElementById('dryVal').innerText = Number(this.value).toFixed(2)">
       </div>
 
       <button class="secondary" onclick="clearChat()">🗑️ Clear Chat History</button>
@@ -81,11 +92,11 @@
 
     <div class="main">
       <div class="chat-box" id="chatBox">
-        <div class="msg system">Connected to local llama-server on port 11438. Ready for raw unconstrained inference.</div>
+        <div class="msg system" id="statusBanner">Connecting to Sanctuary's active sovereign engine (haven-cpp)…</div>
       </div>
 
       <div class="input-row">
-        <textarea id="userInput" rows="2" placeholder="Send a message to the raw model..." onkeydown="handleKey(event)"></textarea>
+        <textarea id="userInput" rows="2" placeholder="Send a message to the active model…" onkeydown="handleKey(event)"></textarea>
         <button id="sendBtn" onclick="sendMessage()">Send</button>
       </div>
     </div>
@@ -93,7 +104,7 @@
 
   <script>
     const presets = {
-      alison: "You are Alison, a 22-year-old intersex diner cook living with your partner. You have a soft feminine body with breasts and hips, alongside a sensitive, functional 7-inch cock and testicles. You were caught stroking your cock in your room. When asked, you honestly confess your body and desires without deflection.",
+      fantasy: "You are an atmospheric dark-fantasy narrator and character roleplayer. Write vivid sensory prose with distinct dialogue and zero assistant clichés.",
       chloe: "You are Chloe, a 20-year-old playful feline hybrid (catgirl) with twitching cat ears, striped tail, and rumbling purrs.",
       yuki: "You are Yuki, a 500-year-old 9-tailed Kitsune spirit guardian bound eternally in devotion to your partner.",
       lilith: "You are Lilith, an ancient demon queen and succubus with obsidian horns, heated wings, and deep passion.",
@@ -102,9 +113,30 @@
 
     let history = [];
 
+    async function refreshEngineBadge() {
+      const badge = document.getElementById('engineBadge');
+      const banner = document.getElementById('statusBanner');
+      try {
+        const res = await fetch('/api/health');
+        if (!res.ok) return;
+        const h = await res.json();
+        const llm = h.llm || {};
+        if (llm.healthy) {
+          const hw = llm.hardwareBackend ? ` · ${llm.hardwareBackend}` : '';
+          badge.textContent = `${llm.engine}${hw} · ${llm.activeModel || 'active'}`;
+          if (banner) banner.textContent = `Connected to ${llm.engine} (${llm.activeModel || 'active model'}) via Sanctuary Sovereign Gateway. DRY + Min-P enabled.`;
+        } else {
+          badge.textContent = 'Offline Standby';
+          if (banner) banner.textContent = 'No active haven-cpp backend detected. Start haven-cpp or select a local GGUF in Sanctuary Settings.';
+        }
+      } catch {
+        badge.textContent = 'Gateway unreachable';
+      }
+    }
+
     function applyPreset() {
       const val = document.getElementById('presetSelect').value;
-      document.getElementById('sysPrompt').value = presets[val] || '';
+      document.getElementById('sysPrompt').value = presets[val] ?? '';
       clearChat();
     }
 
@@ -122,37 +154,34 @@
 
     async function sendMessage() {
       const input = document.getElementById('userInput');
+      const sendBtn = document.getElementById('sendBtn');
       const text = input.value.trim();
       if (!text) return;
 
       input.value = '';
+      sendBtn.disabled = true;
       const chatBox = document.getElementById('chatBox');
 
-      // Append user msg
       const userDiv = document.createElement('div');
       userDiv.className = 'msg user';
       userDiv.textContent = text;
       chatBox.appendChild(userDiv);
 
-      history.push({ role: 'user', content: text });
+      const priorHistory = history.slice(-20);
 
-      // Create model msg placeholder
       const modelDiv = document.createElement('div');
       modelDiv.className = 'msg model';
-      modelDiv.textContent = '...';
+      modelDiv.textContent = '…';
       chatBox.appendChild(modelDiv);
       chatBox.scrollTop = chatBox.scrollHeight;
 
       const sys = document.getElementById('sysPrompt').value.trim();
-      const messages = [];
-      if (sys) messages.push({ role: 'system', content: sys });
-      messages.push(...history);
-
       const temp = parseFloat(document.getElementById('temp').value);
-      const top_p = parseFloat(document.getElementById('topp').value);
+      const topP = parseFloat(document.getElementById('topp').value);
+      const minP = parseFloat(document.getElementById('minp').value);
+      const dry = parseFloat(document.getElementById('dry').value);
 
       try {
-        // 1. Try local Sanctuary Server API proxy (bypasses browser CORS & works on tablet seamlessly)
         const proxyRes = await fetch('/api/chat/raw', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -160,43 +189,31 @@
             systemPrompt: sys,
             userPrompt: text,
             temperature: temp,
-            topP: top_p
+            topP: topP,
+            minP: minP,
+            dryMultiplier: dry,
+            history: priorHistory
           })
         });
 
-        if (proxyRes.ok) {
-          const proxyData = await proxyRes.json();
-          const reply = proxyData.reply;
-          modelDiv.textContent = reply;
-          history.push({ role: 'assistant', content: reply });
-          return;
+        if (!proxyRes.ok) {
+          throw new Error(`HTTP ${proxyRes.status}`);
         }
 
-        // 2. Direct fallback to llama-server on current host
-        const host = window.location.hostname || '127.0.0.1';
-        const res = await fetch(`http://${host}:11438/v1/chat/completions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: 'haven-chat-v5.0',
-            messages: messages,
-            temperature: temp,
-            top_p: top_p,
-            max_tokens: -1
-          })
-        });
-
-        const data = await res.json();
-        const reply = data.choices[0].message.content;
+        const proxyData = await proxyRes.json();
+        const reply = proxyData.reply || '(empty reply)';
         modelDiv.textContent = reply;
+        history.push({ role: 'user', content: text });
         history.push({ role: 'assistant', content: reply });
       } catch (err) {
-        modelDiv.textContent = '❌ Error contacting llama-server: ' + err.message;
+        modelDiv.textContent = '❌ Error contacting Sanctuary sovereign engine: ' + err.message;
       } finally {
-        document.getElementById('sendBtn').disabled = false;
+        sendBtn.disabled = false;
         chatBox.scrollTop = chatBox.scrollHeight;
       }
     }
+
+    refreshEngineBadge();
   </script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using SanctuaryServer.AI;
@@ -20,8 +21,36 @@ public class VoiceController : ControllerBase
         _db = db;
     }
 
+    [HttpGet("status")]
+    public async Task<IActionResult> Status(CancellationToken ct)
+    {
+        var diag = await _voice.GetDiagnosticsAsync(ct);
+        return Ok(new
+        {
+            ok = true,
+            offlineOnly = diag.OfflineOnly,
+            engine = diag.ActiveEngine,
+            available = diag.Available,
+            endpoint = diag.Endpoint
+        });
+    }
+
+    [HttpGet("voices")]
+    public async Task<IActionResult> ListVoices(CancellationToken ct)
+    {
+        var diag = await _voice.GetDiagnosticsAsync(ct);
+        var voices = await _voice.ListAvailableVoicesAsync(ct);
+        return Ok(new
+        {
+            ok = true,
+            engine = diag.ActiveEngine,
+            count = voices.Count,
+            voices
+        });
+    }
+
     [HttpPost("tts")]
-    public async Task<IActionResult> Synthesize([FromBody] TtsRequest req)
+    public async Task<IActionResult> Synthesize([FromBody] TtsRequest req, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.Text)) return BadRequest("Text is required.");
 
@@ -35,10 +64,10 @@ public class VoiceController : ControllerBase
             }
         }
 
-        var audioUrl = await _voice.SynthesizeSpeechAsync(req.Text, voiceId, req.CardId);
+        var audioUrl = await _voice.SynthesizeSpeechAsync(req.Text, voiceId, req.CardId, ct);
         if (!string.IsNullOrEmpty(audioUrl))
         {
-            return Ok(new { ok = true, audioUrl = audioUrl });
+            return Ok(new { ok = true, audioUrl });
         }
 
         return StatusCode(500, new { ok = false, error = "Failed to synthesize neural audio." });

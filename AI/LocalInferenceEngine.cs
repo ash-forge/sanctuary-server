@@ -17,36 +17,73 @@ public sealed record LlmDiagnostics(
     bool Healthy,
     string Engine,
     string Endpoint,
-    string? ActiveModel);
+    string? ActiveModel,
+    string? HardwareBackend = null,
+    bool SupportsHotSwap = false);
+
+public sealed record ModelSwitchResult(
+    bool Ok,
+    string Engine,
+    string? ActiveModel,
+    bool HotSwapped,
+    string Message);
+
+public sealed record BackendModelEntry(
+    string Id,
+    string FileName,
+    long SizeBytes,
+    bool IsActive,
+    string Source);
+
+public sealed record SamplingOptions(
+    double Temperature = 0.85,
+    double TopP = 0.95,
+    double MinP = 0.05,
+    double RepetitionPenalty = 1.08,
+    double DryMultiplier = 0.8,
+    double DryBase = 1.75,
+    int DryAllowedLength = 2,
+    int DryPenaltyLastN = 512,
+    int MaxTokens = 768)
+{
+    public static SamplingOptions Default { get; } = new();
+}
 
 public class LocalInferenceEngine
 {
-    private Process? _llamaProcess;
+    private Process? _sidecarProcess;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(300) };
-    private readonly HttpClient _probeHttp = new() { Timeout = TimeSpan.FromMilliseconds(1500) };
+    private readonly HttpClient _probeHttp = new() { Timeout = TimeSpan.FromMilliseconds(1800) };
     private readonly IConfiguration _config;
 
     public string Host { get; }
-    public int Port { get; }
+    public int SidecarPort { get; }
     public int HavenCppPort { get; }
     public string HavenCppUrl { get; }
     public string HavenServerUrl { get; }
     public string? HavenApiKey { get; }
+    public string? OpenAiCompatibleUrl { get; }
+    public string? OpenAiCompatibleApiKey { get; }
     public string? ActiveModelPath { get; private set; }
     public string ActiveEngineName { get; private set; } = "standby";
 
     public LocalInferenceEngine(IConfiguration config)
     {
         _config = config;
-        Host = config.GetValue<string>("Sanctuary:LlamaServerHost")
+        Host = config.GetValue<string>("Sanctuary:InferenceHost")
+            ?? config.GetValue<string>("Sanctuary:LlamaServerHost")
             ?? config.GetValue<string>("Sanctuary:ServerHost")
             ?? "127.0.0.1";
-        Port = config.GetValue<int>("Sanctuary:LlamaServerPort", 11438);
+        SidecarPort = config.GetValue<int?>("Sanctuary:SidecarPort")
+            ?? config.GetValue<int>("Sanctuary:LlamaServerPort", 11438);
         HavenCppPort = config.GetValue<int>("Sanctuary:HavenCppPort", 11436);
         HavenCppUrl = (config.GetValue<string>("Sanctuary:HavenCppUrl") ?? $"http://127.0.0.1:{HavenCppPort}").TrimEnd('/');
         HavenServerUrl = (config.GetValue<string>("Sanctuary:HavenServerUrl") ?? "http://127.0.0.1:18799").TrimEnd('/');
         HavenApiKey = config.GetValue<string>("Sanctuary:HavenApiKey");
-        ActiveModelPath = config.GetValue<string>("Sanctuary:LlamaModelPath");
+        OpenAiCompatibleUrl = config.GetValue<string>("Sanctuary:OpenAiCompatibleUrl")?.Trim().TrimEnd('/');
+        OpenAiCompatibleApiKey = config.GetValue<string>("Sanctuary:OpenAiCompatibleApiKey");
+        ActiveModelPath = config.GetValue<string>("Sanctuary:ModelPath")
+            ?? config.GetValue<string>("Sanctuary:LlamaModelPath");
     }
 
     public static string[] GetModelSearchDirectories()
@@ -75,70 +112,233 @@ public class LocalInferenceEngine
             return;
         }
 
-        var exePath = FindInferenceBinary();
+        // Only launch a standalone haven-cpp sidecar when no sovereign backend is already online
+        var exePath = FindHavenCppBinary();
         var modelPath = !string.IsNullOrWhiteSpace(ActiveModelPath) && File.Exists(ActiveModelPath)
             ? ActiveModelPath
             : FindGgufModel();
 
         if (exePath == null || modelPath == null)
         {
-            Console.WriteLine("[sanctuary-ai] Notice: No active haven-cpp/llama-server endpoint or local GGUF found. Standby mode.");
+            Console.WriteLine("[sanctuary-ai] Notice: No active haven-cpp endpoint or standalone haven-server binary found. Standby mode.");
             return;
         }
 
+        await LaunchHavenCppSidecarAsync(exePath, modelPath);
+    }
+
+    private Task LaunchHavenCppSidecarAsync(string exePath, string modelPath)
+    {
         ActiveModelPath = modelPath;
         var bindHost = string.IsNullOrWhiteSpace(Host) ? "127.0.0.1" : Host;
+        // Prefer loopback bind unless explicitly configured for LAN
+        if (!System.Net.IPAddress.TryParse(bindHost, out _))
+            bindHost = "127.0.0.1";
 
         var psi = new ProcessStartInfo
         {
             FileName = exePath,
+            WorkingDirectory = Path.GetDirectoryName(exePath) ?? AppDomain.CurrentDomain.BaseDirectory,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        psi.ArgumentList.Add("--model");
-        psi.ArgumentList.Add(modelPath);
-        psi.ArgumentList.Add("--port");
-        psi.ArgumentList.Add(Port.ToString());
+        // Native haven-cpp / haven-server CLI arguments (zero llama.cpp / ollama crutches)
         psi.ArgumentList.Add("--host");
         psi.ArgumentList.Add(bindHost);
-        psi.ArgumentList.Add("--threads");
-        psi.ArgumentList.Add(Math.Max(2, HardwareProfiler.RecommendedCpuThreads).ToString());
-        psi.ArgumentList.Add("-c");
-        psi.ArgumentList.Add("0");
-        psi.ArgumentList.Add("-n");
-        psi.ArgumentList.Add("-1");
-        psi.ArgumentList.Add("-ngl");
-        psi.ArgumentList.Add("99");
+        psi.ArgumentList.Add("--port");
+        psi.ArgumentList.Add(SidecarPort.ToString());
+        psi.ArgumentList.Add("--model");
+        psi.ArgumentList.Add(modelPath);
+        psi.ArgumentList.Add("--persona");
+        psi.ArgumentList.Add("none");
 
-        _llamaProcess = new Process { StartInfo = psi };
-        _llamaProcess.OutputDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) Console.WriteLine($"[sanctuary-llm] {e.Data}"); };
-        _llamaProcess.ErrorDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) Console.Error.WriteLine($"[sanctuary-llm] {e.Data}"); };
+        if (_config.GetValue<bool>("Sanctuary:EnableCudaSidecar", false))
+            psi.ArgumentList.Add("--gpu");
+
+        _sidecarProcess = new Process { StartInfo = psi };
+        _sidecarProcess.OutputDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) Console.WriteLine($"[sanctuary-haven-cpp] {e.Data}"); };
+        _sidecarProcess.ErrorDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) Console.Error.WriteLine($"[sanctuary-haven-cpp] {e.Data}"); };
 
         try
         {
-            _llamaProcess.Start();
-            _llamaProcess.BeginOutputReadLine();
-            _llamaProcess.BeginErrorReadLine();
-            ActiveEngineName = Path.GetFileNameWithoutExtension(exePath);
-            Console.WriteLine($"[sanctuary-ai] Launched {ActiveEngineName} (PID: {_llamaProcess.Id}) on {bindHost}:{Port} with '{Path.GetFileName(modelPath)}'");
+            _sidecarProcess.Start();
+            _sidecarProcess.BeginOutputReadLine();
+            _sidecarProcess.BeginErrorReadLine();
+            ActiveEngineName = "haven-cpp (sidecar)";
+            Console.WriteLine($"[sanctuary-ai] Launched native haven-cpp sidecar (PID: {_sidecarProcess.Id}) on {bindHost}:{SidecarPort} with '{Path.GetFileName(modelPath)}'");
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"[sanctuary-ai] Failed to launch local LLM runtime: {ex.Message}");
+            Console.Error.WriteLine($"[sanctuary-ai] Failed to launch haven-cpp sidecar: {ex.Message}");
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Hot-swaps the active GGUF/MLX model directly inside haven-cpp via POST /v1/models/load
+    /// (registering the parent directory first if haven-cpp hasn't indexed it yet).
+    /// Falls back to launching a standalone haven-cpp sidecar only when no haven-cpp instance is online.
+    /// </summary>
+    public async Task<ModelSwitchResult> SwitchModelAsync(string modelIdentifierOrPath, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(modelIdentifierOrPath))
+            return new ModelSwitchResult(false, ActiveEngineName, null, false, "Model path or identifier is required.");
+
+        var isFileOnDisk = false;
+        string? parentDir = null;
+        string modelToken;
+
+        try
+        {
+            if (Path.IsPathRooted(modelIdentifierOrPath) && File.Exists(modelIdentifierOrPath))
+            {
+                isFileOnDisk = true;
+                var full = Path.GetFullPath(modelIdentifierOrPath);
+                parentDir = Path.GetDirectoryName(full);
+                modelToken = Path.GetFileName(full);
+                ActiveModelPath = full;
+            }
+            else
+            {
+                modelToken = Path.GetFileName(modelIdentifierOrPath.Trim());
+            }
+        }
+        catch
+        {
+            return new ModelSwitchResult(false, ActiveEngineName, null, false, "Invalid model identifier.");
+        }
+
+        if (string.IsNullOrWhiteSpace(modelToken) || modelToken.Contains(".."))
+            return new ModelSwitchResult(false, ActiveEngineName, null, false, "Invalid model filename.");
+
+        // 1. Native zero-restart hot-swap on live haven-cpp (:11436 or managed sidecar)
+        var backend = await ResolveActiveBackendAsync(ct);
+        if (backend != null && backend.Value.SupportsHotSwap)
+        {
+            var swap = await TryHotSwapHavenCppAsync(backend.Value, modelToken, parentDir, ct);
+            if (swap.Ok)
+            {
+                ActiveEngineName = backend.Value.Engine;
+                return swap;
+            }
+
+            // Do not silently launch a shadowed sidecar when haven-cpp is primary — report exact error cleanly
+            return swap;
+        }
+
+        // 2. No hot-swappable haven-cpp online: launch standalone haven-cpp sidecar if we have a local GGUF + binary
+        if (!isFileOnDisk)
+        {
+            return new ModelSwitchResult(false, ActiveEngineName, null, false,
+                "No live haven-cpp backend detected to hot-swap, and the requested model is not a local file path.");
+        }
+
+        var exePath = FindHavenCppBinary();
+        if (exePath == null)
+        {
+            return new ModelSwitchResult(false, ActiveEngineName, null, false,
+                "haven-cpp is not running on :11436 and no local haven-server.exe / haven-cpp.exe binary was found.");
+        }
+
+        Stop();
+        await Task.Delay(500, ct);
+        await LaunchHavenCppSidecarAsync(exePath, ActiveModelPath!);
+        var healthy = await WaitForHealthyEndpointAsync(15);
+        return new ModelSwitchResult(
+            healthy,
+            ActiveEngineName,
+            modelToken,
+            false,
+            healthy
+                ? $"Started native haven-cpp sidecar with {modelToken}."
+                : $"Launched haven-cpp sidecar for {modelToken}; waiting for weights to finish loading.");
+    }
+
+    private async Task<ModelSwitchResult> TryHotSwapHavenCppAsync(
+        ActiveBackend backend,
+        string modelToken,
+        string? parentDir,
+        CancellationToken ct)
+    {
+        var first = await PostHavenModelLoadAsync(backend, modelToken, ct);
+        if (first.Ok)
+            return first;
+
+        // If haven-cpp hasn't indexed the model's folder yet, register it via /v1/models/directory and retry once
+        if (!string.IsNullOrWhiteSpace(parentDir) && Directory.Exists(parentDir))
+        {
+            var registered = await TryRegisterHavenModelDirectoryAsync(backend, parentDir, ct);
+            if (registered)
+            {
+                var retry = await PostHavenModelLoadAsync(backend, modelToken, ct);
+                if (retry.Ok)
+                    return retry;
+                return retry;
+            }
+        }
+
+        return first;
+    }
+
+    private async Task<bool> TryRegisterHavenModelDirectoryAsync(ActiveBackend backend, string directory, CancellationToken ct)
+    {
+        try
+        {
+            using var req = CreateJsonPost($"{backend.BaseUrl}/v1/models/directory", new { directory }, backend.AuthKey);
+            using var resp = await _http.SendAsync(req, ct);
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
         }
     }
 
-    public async Task<bool> SwitchModelAsync(string modelPath)
+    private async Task<ModelSwitchResult> PostHavenModelLoadAsync(ActiveBackend backend, string modelToken, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
-            return false;
+        try
+        {
+            using var req = CreateJsonPost($"{backend.BaseUrl}/v1/models/load", new { model = modelToken }, backend.AuthKey);
+            using var resp = await _http.SendAsync(req, ct);
+            var body = await resp.Content.ReadAsStringAsync(ct);
 
-        Stop();
-        await Task.Delay(600);
-        await StartAsync(modelPath);
-        return await WaitForHealthyEndpointAsync(12);
+            string? loadedModel = null;
+            string? loadedPath = null;
+            string? errMsg = null;
+            var okFlag = resp.IsSuccessStatusCode;
+
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.TryGetProperty("ok", out var okProp) && okProp.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    okFlag = okFlag && okProp.GetBoolean();
+                if (doc.RootElement.TryGetProperty("model", out var mProp) && mProp.ValueKind == JsonValueKind.String)
+                    loadedModel = mProp.GetString();
+                if (doc.RootElement.TryGetProperty("path", out var pProp) && pProp.ValueKind == JsonValueKind.String)
+                    loadedPath = pProp.GetString();
+                if (doc.RootElement.TryGetProperty("error", out var eProp) && eProp.ValueKind == JsonValueKind.String)
+                    errMsg = eProp.GetString();
+            }
+            catch { }
+
+            if (okFlag)
+            {
+                if (!string.IsNullOrWhiteSpace(loadedPath))
+                    ActiveModelPath = loadedPath;
+                var display = loadedModel ?? modelToken;
+                return new ModelSwitchResult(true, backend.Engine, display, true, $"Hot-swapped {backend.Engine} to {display}!");
+            }
+
+            return new ModelSwitchResult(false, backend.Engine, null, false,
+                errMsg ?? $"{backend.Engine} returned HTTP {(int)resp.StatusCode} while loading {modelToken}.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new ModelSwitchResult(false, backend.Engine, null, false, $"Failed to contact {backend.Engine}: {ex.Message}");
+        }
     }
 
     public async Task<bool> IsHealthyAsync(int? targetPort = null)
@@ -150,19 +350,40 @@ public class LocalInferenceEngine
         return await ResolveActiveBackendAsync() != null;
     }
 
-    public async Task<LlmDiagnostics> GetDiagnosticsAsync()
+    public async Task<LlmDiagnostics> GetDiagnosticsAsync(CancellationToken ct = default)
     {
-        var active = await ResolveActiveBackendAsync();
+        var active = await ResolveActiveBackendAsync(ct);
         if (active == null)
         {
-            return new LlmDiagnostics(false, "offline_standby", "none", ActiveModelPath != null ? Path.GetFileName(ActiveModelPath) : null);
+            return new LlmDiagnostics(
+                false,
+                "offline_standby",
+                "none",
+                ActiveModelPath != null ? Path.GetFileName(ActiveModelPath) : null,
+                null,
+                false);
         }
 
         ActiveEngineName = active.Value.Engine;
-        var modelName = await TryFetchActiveModelNameAsync(active.Value.BaseUrl)
+        var (liveModels, activeModelName) = await FetchLiveBackendModelsAsync(active.Value, ct);
+        var modelName = activeModelName
             ?? (ActiveModelPath != null ? Path.GetFileName(ActiveModelPath) : null);
 
-        return new LlmDiagnostics(true, active.Value.Engine, active.Value.BaseUrl, modelName);
+        return new LlmDiagnostics(
+            true,
+            active.Value.Engine,
+            active.Value.BaseUrl,
+            modelName,
+            active.Value.HardwareBackend,
+            active.Value.SupportsHotSwap);
+    }
+
+    public async Task<List<BackendModelEntry>> GetLiveBackendModelsAsync(CancellationToken ct = default)
+    {
+        var active = await ResolveActiveBackendAsync(ct);
+        if (active == null) return new List<BackendModelEntry>();
+        var (models, _) = await FetchLiveBackendModelsAsync(active.Value, ct);
+        return models;
     }
 
     public async Task<bool> WaitForHealthyEndpointAsync(int maxWaitSeconds = 12)
@@ -176,12 +397,20 @@ public class LocalInferenceEngine
         return false;
     }
 
-    public async Task<string> GenerateResponseAsync(
+    public Task<string> GenerateResponseAsync(
         string systemPrompt,
         string userPrompt,
         List<Models.ChatMessageRecord>? history = null,
         double temperature = 0.85,
         double topP = 0.95,
+        CancellationToken ct = default)
+        => GenerateResponseAsync(systemPrompt, userPrompt, history, SamplingOptions.Default with { Temperature = temperature, TopP = topP }, ct);
+
+    public async Task<string> GenerateResponseAsync(
+        string systemPrompt,
+        string userPrompt,
+        List<Models.ChatMessageRecord>? history,
+        SamplingOptions sampling,
         CancellationToken ct = default)
     {
         var backend = await ResolveActiveBackendAsync(ct);
@@ -195,26 +424,29 @@ public class LocalInferenceEngine
 
         ActiveEngineName = backend.Value.Engine;
 
-        // 1. Primary: Modern OpenAI-compatible /v1/chat/completions (works with haven-cpp, haven-server-cs, llama-server)
-        var openAiReply = await TryOpenAiChatAsync(backend.Value, systemPrompt, userPrompt, history, temperature, topP, ct);
+        var openAiReply = await TryOpenAiChatAsync(backend.Value, systemPrompt, userPrompt, history, sampling, ct);
         if (!string.IsNullOrWhiteSpace(openAiReply))
             return CleanSanctuaryReply(openAiReply);
-
-        // 2. Fallback: Legacy llama.cpp /completion endpoint
-        var legacyReply = await TryLegacyCompletionAsync(backend.Value.BaseUrl, systemPrompt, userPrompt, history, temperature, topP, ct);
-        if (!string.IsNullOrWhiteSpace(legacyReply))
-            return CleanSanctuaryReply(legacyReply);
 
         return "I'm right here with you. (Offline standby)";
     }
 
-    public async Task<string> StreamResponseAsync(
+    public Task<string> StreamResponseAsync(
         string systemPrompt,
         string userPrompt,
         List<Models.ChatMessageRecord>? history,
         Func<string, Task> onToken,
         double temperature = 0.85,
         double topP = 0.95,
+        CancellationToken ct = default)
+        => StreamResponseAsync(systemPrompt, userPrompt, history, onToken, SamplingOptions.Default with { Temperature = temperature, TopP = topP }, ct);
+
+    public async Task<string> StreamResponseAsync(
+        string systemPrompt,
+        string userPrompt,
+        List<Models.ChatMessageRecord>? history,
+        Func<string, Task> onToken,
+        SamplingOptions sampling,
         CancellationToken ct = default)
     {
         var backend = await ResolveActiveBackendAsync(ct);
@@ -229,17 +461,8 @@ public class LocalInferenceEngine
 
         try
         {
-            var messages = BuildMessages(systemPrompt, userPrompt, history);
-            var payload = new
-            {
-                model = backend.Value.ModelHint,
-                messages,
-                temperature,
-                top_p = topP,
-                stream = true
-            };
-
-            using var req = CreateJsonPost($"{backend.Value.BaseUrl}/v1/chat/completions", payload, backend.Value.NeedsHavenAuth);
+            var payload = BuildChatPayload(backend.Value, systemPrompt, userPrompt, history, sampling, stream: true);
+            using var req = CreateJsonPost($"{backend.Value.BaseUrl}/v1/chat/completions", payload, backend.Value.AuthKey);
             using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
 
             if (resp.IsSuccessStatusCode)
@@ -282,12 +505,24 @@ public class LocalInferenceEngine
                     if (delta.Contains("<|channel>thought", StringComparison.Ordinal) || delta.Contains("<think>", StringComparison.Ordinal))
                     {
                         inThoughtBlock = true;
-                        continue;
+                        var endInlineChannel = delta.IndexOf("<channel|>", StringComparison.Ordinal);
+                        var endInlineThink = delta.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
+                        if (endInlineChannel >= 0)
+                        {
+                            inThoughtBlock = false;
+                            delta = delta[(endInlineChannel + "<channel|>".Length)..];
+                        }
+                        else if (endInlineThink >= 0)
+                        {
+                            inThoughtBlock = false;
+                            delta = delta[(endInlineThink + "</think>".Length)..];
+                        }
+                        else continue;
                     }
-                    if (inThoughtBlock)
+                    else if (inThoughtBlock)
                     {
                         var endChannel = delta.IndexOf("<channel|>", StringComparison.Ordinal);
-                        var endThink = delta.IndexOf("</think>", StringComparison.Ordinal);
+                        var endThink = delta.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
                         if (endChannel >= 0)
                         {
                             inThoughtBlock = false;
@@ -318,36 +553,102 @@ public class LocalInferenceEngine
         }
 
         // Graceful non-streaming fallback
-        var fullReply = await GenerateResponseAsync(systemPrompt, userPrompt, history, temperature, topP, ct);
+        var fullReply = await GenerateResponseAsync(systemPrompt, userPrompt, history, sampling, ct);
         await onToken(fullReply);
         return fullReply;
     }
 
-    private readonly record struct ActiveBackend(string Engine, string BaseUrl, string ModelHint, bool NeedsHavenAuth);
+    private readonly record struct ActiveBackend(
+        string Engine,
+        string BaseUrl,
+        string ModelHint,
+        string? AuthKey,
+        string? HardwareBackend,
+        bool SupportsHotSwap);
 
     private async Task<ActiveBackend?> ResolveActiveBackendAsync(CancellationToken ct = default)
     {
-        // Priority 1: Local haven-cpp (default :11436) — fastest bare-metal sovereign runtime
-        if (await ProbeHealthUrlAsync($"{HavenCppUrl}/health", ct) || await ProbeHealthUrlAsync($"{HavenCppUrl}/v1/models", ct))
-            return new ActiveBackend("haven-cpp", HavenCppUrl, "default", false);
+        // Priority 1: Live native haven-cpp (:11436) — fastest bare-metal ISO C++20 sovereign runtime with hot-swap
+        var havenHealth = await ProbeHavenHealthAsync(HavenCppUrl, ct);
+        if (havenHealth.Reachable)
+            return new ActiveBackend(havenHealth.EngineName, HavenCppUrl, "default", HavenApiKey, havenHealth.HardwareBackend, havenHealth.IsHavenCpp);
 
-        // Priority 2: Dedicated Sanctuary llama-server sidecar (default :11438)
-        var localSidecar = $"http://127.0.0.1:{Port}";
-        if (await ProbeHealthUrlAsync($"{localSidecar}/health", ct))
-            return new ActiveBackend("llama-server", localSidecar, "default", false);
-
-        if (!string.Equals(Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase))
+        // Priority 2: Sanctuary-managed standalone haven-cpp sidecar (default :11438)
+        var localSidecar = $"http://127.0.0.1:{SidecarPort}";
+        if (!string.Equals(localSidecar, HavenCppUrl, StringComparison.OrdinalIgnoreCase))
         {
-            var hostSidecar = $"http://{Host}:{Port}";
-            if (await ProbeHealthUrlAsync($"{hostSidecar}/health", ct))
-                return new ActiveBackend("llama-server", hostSidecar, "default", false);
+            var sidecarHealth = await ProbeHavenHealthAsync(localSidecar, ct);
+            if (sidecarHealth.Reachable)
+                return new ActiveBackend(sidecarHealth.EngineName, localSidecar, "default", null, sidecarHealth.HardwareBackend, sidecarHealth.IsHavenCpp);
         }
 
-        // Priority 3: Local Haven Server CS control plane (:18799) OpenAI gateway
+        // Priority 3: Optional user-configured external OpenAI-compatible sovereign endpoint
+        if (!string.IsNullOrWhiteSpace(OpenAiCompatibleUrl) &&
+            (await ProbeHealthUrlAsync($"{OpenAiCompatibleUrl}/health", ct) || await ProbeHealthUrlAsync($"{OpenAiCompatibleUrl}/v1/models", ct)))
+        {
+            return new ActiveBackend("openai-compatible", OpenAiCompatibleUrl, "default", OpenAiCompatibleApiKey, null, false);
+        }
+
+        // Priority 4: Local Haven Server CS control plane (:18799) OpenAI gateway
         if (await ProbeHealthUrlAsync($"{HavenServerUrl}/api/health", ct))
-            return new ActiveBackend("haven-server-cs", HavenServerUrl, "auto", true);
+            return new ActiveBackend("haven-server-cs", HavenServerUrl, "auto", HavenApiKey, "haven-gateway", false);
 
         return null;
+    }
+
+    private async Task<(bool Reachable, bool IsHavenCpp, string EngineName, string? HardwareBackend)> ProbeHavenHealthAsync(string baseUrl, CancellationToken ct)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(1200);
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/health");
+            if (!string.IsNullOrWhiteSpace(HavenApiKey))
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", HavenApiKey);
+            using var resp = await _probeHttp.SendAsync(req, cts.Token);
+            if (resp.IsSuccessStatusCode)
+            {
+                var body = await resp.Content.ReadAsStringAsync(cts.Token);
+                var isHaven = false;
+                var engineName = "haven-cpp";
+                string? hwBackend = null;
+
+                try
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    if (doc.RootElement.TryGetProperty("engine", out var eProp) && eProp.ValueKind == JsonValueKind.String)
+                    {
+                        var eng = eProp.GetString() ?? "";
+                        if (eng.Contains("haven", StringComparison.OrdinalIgnoreCase))
+                        {
+                            isHaven = true;
+                            engineName = eng;
+                        }
+                        else if (!string.IsNullOrWhiteSpace(eng))
+                        {
+                            engineName = eng;
+                        }
+                    }
+                    if (doc.RootElement.TryGetProperty("status", out var sProp) && sProp.ValueKind == JsonValueKind.String &&
+                        (sProp.GetString()?.Contains("sovereign", StringComparison.OrdinalIgnoreCase) ?? false))
+                    {
+                        isHaven = true;
+                    }
+                    if (doc.RootElement.TryGetProperty("backend", out var bProp) && bProp.ValueKind == JsonValueKind.String)
+                        hwBackend = bProp.GetString();
+                }
+                catch { }
+
+                return (true, isHaven, engineName, hwBackend);
+            }
+        }
+        catch { }
+
+        // Fallback probe on /v1/models
+        if (await ProbeHealthUrlAsync($"{baseUrl}/v1/models", ct))
+            return (true, false, "openai-local", null);
+
+        return (false, false, "standby", null);
     }
 
     private async Task<bool> ProbeHealthUrlAsync(string url, CancellationToken ct = default)
@@ -356,7 +657,10 @@ public class LocalInferenceEngine
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(1200);
-            using var resp = await _probeHttp.GetAsync(url, cts.Token);
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            if (!string.IsNullOrWhiteSpace(HavenApiKey))
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", HavenApiKey);
+            using var resp = await _probeHttp.SendAsync(req, cts.Token);
             return resp.IsSuccessStatusCode;
         }
         catch
@@ -365,45 +669,79 @@ public class LocalInferenceEngine
         }
     }
 
-    private async Task<string?> TryFetchActiveModelNameAsync(string baseUrl)
+    private async Task<(List<BackendModelEntry> Models, string? ActiveModelName)> FetchLiveBackendModelsAsync(ActiveBackend backend, CancellationToken ct)
     {
+        var list = new List<BackendModelEntry>();
+        string? activeModelName = null;
+        string? firstModelFallback = null;
+
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/v1/models");
-            if (!string.IsNullOrWhiteSpace(HavenApiKey))
-                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", HavenApiKey);
-            using var resp = await _probeHttp.SendAsync(req);
-            if (!resp.IsSuccessStatusCode) return null;
-            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-            if (doc.RootElement.TryGetProperty("data", out var data) &&
-                data.ValueKind == JsonValueKind.Array &&
-                data.GetArrayLength() > 0 &&
-                data[0].TryGetProperty("id", out var idProp))
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(1800);
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{backend.BaseUrl}/v1/models");
+            if (!string.IsNullOrWhiteSpace(backend.AuthKey))
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", backend.AuthKey);
+            using var resp = await _probeHttp.SendAsync(req, cts.Token);
+            if (!resp.IsSuccessStatusCode) return (list, null);
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cts.Token));
+            if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
             {
-                return idProp.GetString();
+                foreach (var item in data.EnumerateArray())
+                {
+                    var id = item.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String
+                        ? idProp.GetString() ?? ""
+                        : "";
+                    var filename = item.TryGetProperty("filename", out var fnProp) && fnProp.ValueKind == JsonValueKind.String
+                        ? fnProp.GetString() ?? ""
+                        : "";
+                    if (string.IsNullOrWhiteSpace(filename) && !string.IsNullOrWhiteSpace(id))
+                        filename = id.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ? id : $"{id}.gguf";
+                    if (string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(filename))
+                        id = Path.GetFileNameWithoutExtension(filename);
+
+                    long sizeBytes = 0;
+                    if (item.TryGetProperty("size_bytes", out var szProp) && szProp.ValueKind == JsonValueKind.Number)
+                        szProp.TryGetInt64(out sizeBytes);
+
+                    var isActive = item.TryGetProperty("active", out var actProp) && actProp.ValueKind == JsonValueKind.True;
+
+                    if (string.IsNullOrWhiteSpace(firstModelFallback) && !string.IsNullOrWhiteSpace(filename))
+                        firstModelFallback = filename;
+
+                    if (isActive && string.IsNullOrWhiteSpace(activeModelName))
+                        activeModelName = !string.IsNullOrWhiteSpace(filename) ? filename : id;
+
+                    if (!string.IsNullOrWhiteSpace(filename))
+                    {
+                        list.Add(new BackendModelEntry(id, filename, sizeBytes, isActive, $"Live ({backend.Engine})"));
+                    }
+                }
             }
         }
         catch { }
-        return null;
+
+        return (list, activeModelName ?? firstModelFallback);
     }
 
-    private HttpRequestMessage CreateJsonPost(string url, object payload, bool includeHavenAuth)
+    private static HttpRequestMessage CreateJsonPost(string url, object payload, string? authKey)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, url)
         {
             Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
         };
-        if (includeHavenAuth && !string.IsNullOrWhiteSpace(HavenApiKey))
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", HavenApiKey);
+        if (!string.IsNullOrWhiteSpace(authKey))
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", authKey);
         return req;
     }
 
     private static List<object> BuildMessages(string systemPrompt, string userPrompt, List<Models.ChatMessageRecord>? history)
     {
-        var list = new List<object>
-        {
-            new { role = "system", content = systemPrompt }
-        };
+        var list = new List<object>();
+        if (!string.IsNullOrWhiteSpace(systemPrompt))
+            list.Add(new { role = "system", content = systemPrompt });
+
         if (history != null)
         {
             foreach (var h in history)
@@ -417,27 +755,51 @@ public class LocalInferenceEngine
         return list;
     }
 
+    private static Dictionary<string, object> BuildChatPayload(
+        ActiveBackend backend,
+        string systemPrompt,
+        string userPrompt,
+        List<Models.ChatMessageRecord>? history,
+        SamplingOptions sampling,
+        bool stream)
+    {
+        var payload = new Dictionary<string, object>
+        {
+            ["model"] = backend.ModelHint,
+            ["messages"] = BuildMessages(systemPrompt, userPrompt, history),
+            ["temperature"] = Math.Clamp(sampling.Temperature, 0.0, 2.5),
+            ["top_p"] = Math.Clamp(sampling.TopP, 0.01, 1.0),
+            ["min_p"] = Math.Clamp(sampling.MinP, 0.0, 1.0),
+            ["repetition_penalty"] = Math.Clamp(sampling.RepetitionPenalty, 0.8, 2.0),
+            ["stream"] = stream
+        };
+
+        if (sampling.MaxTokens > 0)
+            payload["max_tokens"] = Math.Clamp(sampling.MaxTokens, 32, 8192);
+
+        if (sampling.DryMultiplier > 0.0)
+        {
+            payload["dry_multiplier"] = Math.Clamp(sampling.DryMultiplier, 0.0, 4.0);
+            payload["dry_base"] = Math.Clamp(sampling.DryBase, 1.0, 4.0);
+            payload["dry_allowed_length"] = Math.Clamp(sampling.DryAllowedLength, 1, 32);
+            payload["dry_penalty_last_n"] = Math.Clamp(sampling.DryPenaltyLastN, 16, 4096);
+        }
+
+        return payload;
+    }
+
     private async Task<string?> TryOpenAiChatAsync(
         ActiveBackend backend,
         string systemPrompt,
         string userPrompt,
         List<Models.ChatMessageRecord>? history,
-        double temperature,
-        double topP,
+        SamplingOptions sampling,
         CancellationToken ct)
     {
         try
         {
-            var payload = new
-            {
-                model = backend.ModelHint,
-                messages = BuildMessages(systemPrompt, userPrompt, history),
-                temperature,
-                top_p = topP,
-                stream = false
-            };
-
-            using var req = CreateJsonPost($"{backend.BaseUrl}/v1/chat/completions", payload, backend.NeedsHavenAuth);
+            var payload = BuildChatPayload(backend, systemPrompt, userPrompt, history, sampling, stream: false);
+            using var req = CreateJsonPost($"{backend.BaseUrl}/v1/chat/completions", payload, backend.AuthKey);
             using var resp = await _http.SendAsync(req, ct);
             if (!resp.IsSuccessStatusCode) return null;
 
@@ -459,57 +821,10 @@ public class LocalInferenceEngine
         return null;
     }
 
-    private async Task<string?> TryLegacyCompletionAsync(
-        string baseUrl,
-        string systemPrompt,
-        string userPrompt,
-        List<Models.ChatMessageRecord>? history,
-        double temperature,
-        double topP,
-        CancellationToken ct)
-    {
-        try
-        {
-            var promptSb = new StringBuilder();
-            promptSb.Append($"<start_of_turn>system\n{systemPrompt}<end_of_turn>\n");
-            if (history != null)
-            {
-                foreach (var h in history)
-                {
-                    var tag = h.Role == "assistant" ? "model" : "user";
-                    promptSb.Append($"<start_of_turn>{tag}\n{h.Content}<end_of_turn>\n");
-                }
-            }
-            promptSb.Append($"<start_of_turn>user\n{userPrompt}<end_of_turn>\n<start_of_turn>model\n");
-
-            var compPayload = new
-            {
-                prompt = promptSb.ToString(),
-                n_predict = -1,
-                temperature,
-                top_p = topP,
-                min_p = 0.05,
-                presence_penalty = 0.25,
-                frequency_penalty = 0.20,
-                repeat_penalty = 1.12,
-                stop = new[] { "<end_of_turn>", "<eos>", "<start_of_turn>", "<|im_end|>", "User:", "Human:" }
-            };
-
-            using var content = new StringContent(JsonSerializer.Serialize(compPayload), Encoding.UTF8, "application/json");
-            using var resp = await _http.PostAsync($"{baseUrl}/completion", content, ct);
-            if (!resp.IsSuccessStatusCode) return null;
-
-            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-            if (doc.RootElement.TryGetProperty("content", out var cProp))
-                return cProp.GetString();
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            Console.Error.WriteLine($"[sanctuary-ai] /completion error ({baseUrl}): {ex.Message}");
-        }
-        return null;
-    }
-
+    /// <summary>
+    /// Cleans internal reasoning blocks and stray control tokens without ever clipping valid prose,
+    /// [SELFIE: ...] / [REMEMBER: ...] tags, markdown, or expressive endings.
+    /// </summary>
     public static string CleanSanctuaryReply(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return text;
@@ -523,54 +838,56 @@ public class LocalInferenceEngine
         if (thinkEnd >= 0)
             result = result[(thinkEnd + "</think>".Length)..];
 
-        result = result.Trim();
-
-        // If generation cut off mid-sentence, trim cleanly back to the last complete punctuation
-        if (!string.IsNullOrWhiteSpace(result))
+        foreach (var stopTok in new[] { "<end_of_turn>", "<|im_end|>", "<|eot_id|>", "<eos>", "</s>" })
         {
-            var lastPunct = result.LastIndexOfAny(new[] { '.', '!', '?', '"', '*', '”', '…', ')' });
-            if (lastPunct > 0 && lastPunct < result.Length - 1)
-            {
-                var trailing = result[(lastPunct + 1)..].Trim();
-                if (!trailing.EndsWith('.') && !trailing.EndsWith('!') && !trailing.EndsWith('?'))
-                    result = result[..(lastPunct + 1)].Trim();
-            }
+            var idx = result.IndexOf(stopTok, StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0)
+                result = result[..idx];
         }
 
-        return result;
+        return result.Trim();
     }
 
-    private string? FindInferenceBinary()
+    private string? FindHavenCppBinary()
     {
         var configured = _config.GetValue<string>("Sanctuary:InferenceBinaryPath");
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured))
             return configured;
 
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var candidates = new[]
+        var binNames = OperatingSystem.IsWindows()
+            ? new[] { "haven-server.exe", "haven-cpp.exe" }
+            : new[] { "haven-server", "haven-cpp" };
+
+        var searchDirs = new[]
         {
-            Path.Combine(userProfile, "HavenSuite", "bin", "haven-cpp.exe"),
-            Path.Combine(userProfile, "HavenSuite", "bin", "llama-server.exe"),
-            Path.Combine(userProfile, "gemma4-turbo-family", "llama-cpp", "llama-server.exe"),
-            Path.Combine(localAppData, "Programs", "Ollama", "lib", "ollama", "llama-server.exe"),
-            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "haven-cpp.exe"),
-            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "llama-server.exe"),
-            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "llama-server.exe")
+            Path.Combine(userProfile, "HavenSuite", "bin"),
+            Path.Combine(userProfile, "source", "haven-cpp", "build", "Release"),
+            AppDomain.CurrentDomain.BaseDirectory,
+            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin")
         };
 
-        return candidates.FirstOrDefault(File.Exists);
+        foreach (var dir in searchDirs)
+        {
+            foreach (var name in binNames)
+            {
+                var cand = Path.Combine(dir, name);
+                if (File.Exists(cand)) return cand;
+            }
+        }
+
+        return null;
     }
 
     private string? FindGgufModel()
     {
         var priorityModels = new[]
         {
+            "haven-chat-v5.5-g45-turbo.gguf",
             "haven-chat-v5.0.gguf",
+            "gemma4.5-e4b-iq4xs-mmproj.gguf",
             "gemma-4.5-turbo.gguf",
-            "haven-chat-v4.0.gguf",
-            "haven-chat-v3.0.3.gguf",
-            "universal-gemma-v4.0.gguf"
+            "haven-chat-v4.0.gguf"
         };
 
         foreach (var dir in GetModelSearchDirectories())
@@ -585,7 +902,9 @@ public class LocalInferenceEngine
 
             try
             {
-                var files = Directory.GetFiles(dir, "*.gguf", SearchOption.TopDirectoryOnly);
+                var files = Directory.GetFiles(dir, "*.gguf", SearchOption.TopDirectoryOnly)
+                    .Where(f => !Path.GetFileName(f).StartsWith("mmproj-", StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
                 if (files.Length > 0) return files[0];
             }
             catch { }
@@ -598,12 +917,12 @@ public class LocalInferenceEngine
     {
         try
         {
-            if (_llamaProcess != null && !_llamaProcess.HasExited)
+            if (_sidecarProcess != null && !_sidecarProcess.HasExited)
             {
-                _llamaProcess.Kill(entireProcessTree: true);
-                _llamaProcess.Dispose();
+                _sidecarProcess.Kill(entireProcessTree: true);
+                _sidecarProcess.Dispose();
             }
-            _llamaProcess = null;
+            _sidecarProcess = null;
         }
         catch { }
     }

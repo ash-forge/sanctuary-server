@@ -17,7 +17,17 @@ namespace SanctuaryServer.Controllers;
 public record SendMessageRequest(string ConversationId, string CardId, string Message, string? MessageUuid);
 public record RegenerateRequest(string ConversationId, string CardId);
 public record EditMessageRequest(string Content);
-public record RawChatRequest(string SystemPrompt, string UserPrompt, double Temperature = 0.8, double TopP = 0.95);
+public record RawHistoryTurn(string Role, string Content);
+public record RawChatRequest(
+    string SystemPrompt,
+    string UserPrompt,
+    double Temperature = 0.8,
+    double TopP = 0.95,
+    double MinP = 0.05,
+    double RepetitionPenalty = 1.08,
+    double DryMultiplier = 0.8,
+    int MaxTokens = 768,
+    List<RawHistoryTurn>? History = null);
 
 [ApiController]
 [Route("api/chat")]
@@ -85,8 +95,19 @@ public class ChatController : ControllerBase
     [HttpPost("raw")]
     public async Task<IActionResult> RawChat([FromBody] RawChatRequest req, CancellationToken ct)
     {
-        var reply = await _ai.GenerateResponseAsync(req.SystemPrompt, req.UserPrompt, null, req.Temperature, req.TopP, ct);
-        return Ok(new { reply });
+        var history = req.History?
+            .Where(h => !string.IsNullOrWhiteSpace(h.Content))
+            .Select(h => new ChatMessageRecord { Role = h.Role, Content = h.Content })
+            .ToList();
+        var sampling = new SamplingOptions(
+            Temperature: req.Temperature,
+            TopP: req.TopP,
+            MinP: req.MinP,
+            RepetitionPenalty: req.RepetitionPenalty,
+            DryMultiplier: req.DryMultiplier,
+            MaxTokens: req.MaxTokens);
+        var reply = await _ai.GenerateResponseAsync(req.SystemPrompt ?? "", req.UserPrompt ?? "", history, sampling, ct);
+        return Ok(new { reply, engine = _ai.ActiveEngineName });
     }
 
     [HttpPost("send")]

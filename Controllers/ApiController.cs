@@ -56,9 +56,17 @@ public class ApiController : ControllerBase
             privacy = "100%-local-zero-telemetry",
             storage = "64-bit HMB (HAVENMEM .hmb)",
             ai_status = llm.Healthy ? $"ready ({llm.Engine})" : "offline_standby",
-            llm = new { healthy = llm.Healthy, engine = llm.Engine, endpoint = llm.Endpoint, activeModel = llm.ActiveModel },
+            llm = new
+            {
+                healthy = llm.Healthy,
+                engine = llm.Engine,
+                endpoint = llm.Endpoint,
+                activeModel = llm.ActiveModel,
+                hardwareBackend = llm.HardwareBackend,
+                supportsHotSwap = llm.SupportsHotSwap
+            },
             diffusion = new { available = diff.Available, engine = diff.Engine, endpoint = diff.Endpoint },
-            voice = new { offlineOnly = voice.OfflineOnly, engine = voice.ActiveEngine, available = voice.Available },
+            voice = new { offlineOnly = voice.OfflineOnly, engine = voice.ActiveEngine, available = voice.Available, endpoint = voice.Endpoint },
             hmb = new
             {
                 format = hmb.Format,
