@@ -1,9 +1,11 @@
 using System;
-using System.IO;
-using System.Net.Http;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using SanctuaryServer.AI;
 using SanctuaryServer.Chat;
@@ -13,6 +15,8 @@ using SanctuaryServer.Models;
 namespace SanctuaryServer.Controllers;
 
 public record SendMessageRequest(string ConversationId, string CardId, string Message, string? MessageUuid);
+public record RegenerateRequest(string ConversationId, string CardId);
+public record EditMessageRequest(string Content);
 public record RawChatRequest(string SystemPrompt, string UserPrompt, double Temperature = 0.8, double TopP = 0.95);
 
 [ApiController]
@@ -33,15 +37,15 @@ public class ChatController : ControllerBase
     [HttpGet("history/{conversationId}")]
     public async Task<IActionResult> GetHistory(string conversationId)
     {
-        var msgs = await _db.GetMessages(conversationId);
+        var msgs = await _db.GetMessages(conversationId, 100);
         if (msgs.Count == 0 && conversationId.StartsWith("session_"))
         {
-            var cardId = conversationId.Substring("session_".Length);
+            var cardId = conversationId["session_".Length..];
             var card = await _db.GetCard(cardId);
             if (card != null && !string.IsNullOrWhiteSpace(card.FirstMsg))
             {
                 await _db.AddMessage(conversationId, "assistant", card.FirstMsg, null, cardId);
-                msgs = await _db.GetMessages(conversationId);
+                msgs = await _db.GetMessages(conversationId, 100);
             }
         }
         return Ok(msgs);
@@ -61,41 +65,159 @@ public class ChatController : ControllerBase
         return Ok(new { ok = true, message = $"Conversation for {cardId} has been reset to its initial prompt." });
     }
 
-    [HttpPost("raw")]
-    public async Task<IActionResult> RawChat([FromBody] RawChatRequest req)
+    [HttpDelete("message/{id:int}")]
+    public async Task<IActionResult> DeleteMessage(int id)
     {
-        var reply = await _ai.GenerateResponseAsync(req.SystemPrompt, req.UserPrompt);
+        var ok = await _db.DeleteMessage(id);
+        return ok ? Ok(new { ok = true }) : NotFound(new { ok = false, error = "Message not found." });
+    }
+
+    [HttpPut("message/{id:int}")]
+    public async Task<IActionResult> EditMessage(int id, [FromBody] EditMessageRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.Content))
+            return BadRequest(new { ok = false, error = "Content is required." });
+        var ok = await _db.UpdateMessage(id, req.Content.Trim());
+        return ok ? Ok(new { ok = true, content = req.Content.Trim() }) : NotFound(new { ok = false, error = "Message not found." });
+    }
+
+    [HttpPost("raw")]
+    public async Task<IActionResult> RawChat([FromBody] RawChatRequest req, CancellationToken ct)
+    {
+        var reply = await _ai.GenerateResponseAsync(req.SystemPrompt, req.UserPrompt, null, req.Temperature, req.TopP, ct);
         return Ok(new { reply });
     }
 
     [HttpPost("send")]
-    public async Task<IActionResult> Send([FromBody] SendMessageRequest req)
+    public async Task<IActionResult> Send([FromBody] SendMessageRequest req, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.Message)) return BadRequest("Message is required.");
 
         var cardId = string.IsNullOrWhiteSpace(req.CardId) ? "default_card" : req.CardId;
         var convId = string.IsNullOrWhiteSpace(req.ConversationId) ? $"session_{cardId}" : req.ConversationId;
 
-        // Fetch recent conversation history prior to new message for LLM context
-        var recentHistory = await _db.GetChatMessages(convId, 10);
+        var (card, systemPrompt, recentHistory, memoriesCount) = await PrepareTurnContextAsync(convId, cardId, req.Message, saveUserMessage: true, req.MessageUuid);
+
+        var reply = await _ai.GenerateResponseAsync(systemPrompt, req.Message, recentHistory, ct: ct);
+        if (string.IsNullOrWhiteSpace(reply))
+            reply = "I'm right here with you. (Offline standby)";
+
+        var (cleanReply, selfieUrl, msgId) = await FinalizeAssistantTurnAsync(convId, cardId, card, req.Message, reply, req.MessageUuid);
+
+        return Ok(new
+        {
+            ok = true,
+            messageId = msgId,
+            reply = cleanReply,
+            selfieUrl,
+            memoriesRecalled = memoriesCount,
+            engine = _ai.ActiveEngineName
+        });
+    }
+
+    [HttpPost("stream")]
+    public async Task Stream([FromBody] SendMessageRequest req, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(req.Message))
+        {
+            Response.StatusCode = 400;
+            await Response.WriteAsync("Message is required.", ct);
+            return;
+        }
+
+        Response.StatusCode = 200;
+        Response.ContentType = "text/event-stream; charset=utf-8";
+        Response.Headers["Cache-Control"] = "no-cache";
+        Response.Headers["X-Accel-Buffering"] = "no";
+
+        var cardId = string.IsNullOrWhiteSpace(req.CardId) ? "default_card" : req.CardId;
+        var convId = string.IsNullOrWhiteSpace(req.ConversationId) ? $"session_{cardId}" : req.ConversationId;
+
+        var (card, systemPrompt, recentHistory, memoriesCount) = await PrepareTurnContextAsync(convId, cardId, req.Message, saveUserMessage: true, req.MessageUuid);
+        var userMsgId = await _db.GetLastMessageId(convId);
+
+        await WriteSseEventAsync(new { type = "meta", userMessageId = userMsgId, memoriesRecalled = memoriesCount }, ct);
+
+        var reply = await _ai.StreamResponseAsync(
+            systemPrompt,
+            req.Message,
+            recentHistory,
+            async token => await WriteSseEventAsync(new { type = "token", token }, ct),
+            ct: ct);
+
+        if (string.IsNullOrWhiteSpace(reply))
+            reply = "I'm right here with you. (Offline standby)";
+
+        var (cleanReply, selfieUrl, asstMsgId) = await FinalizeAssistantTurnAsync(convId, cardId, card, req.Message, reply, req.MessageUuid);
+
+        await WriteSseEventAsync(new
+        {
+            type = "done",
+            messageId = asstMsgId,
+            reply = cleanReply,
+            selfieUrl,
+            memoriesRecalled = memoriesCount,
+            engine = _ai.ActiveEngineName
+        }, ct);
+    }
+
+    [HttpPost("regenerate")]
+    public async Task<IActionResult> Regenerate([FromBody] RegenerateRequest req, CancellationToken ct)
+    {
+        var cardId = string.IsNullOrWhiteSpace(req.CardId) ? "default_card" : req.CardId;
+        var convId = string.IsNullOrWhiteSpace(req.ConversationId) ? $"session_{cardId}" : req.ConversationId;
+
+        await _db.DeleteLastAssistantMessage(convId);
+        var history = await _db.GetChatMessages(convId, 24);
+        var lastUser = history.LastOrDefault(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase));
+        if (lastUser == null)
+            return BadRequest(new { ok = false, error = "No user message to regenerate from." });
+
+        var priorHistory = history.Where(m => m.Id < lastUser.Id).ToList();
+        var (card, systemPrompt, _, memoriesCount) = await PrepareTurnContextAsync(convId, cardId, lastUser.Content, saveUserMessage: false, null);
+
+        var reply = await _ai.GenerateResponseAsync(systemPrompt, lastUser.Content, priorHistory, temperature: 0.92, topP: 0.96, ct: ct);
+        if (string.IsNullOrWhiteSpace(reply))
+            reply = "I'm right here with you. (Offline standby)";
+
+        var (cleanReply, selfieUrl, msgId) = await FinalizeAssistantTurnAsync(convId, cardId, card, lastUser.Content, reply, null);
+
+        return Ok(new
+        {
+            ok = true,
+            messageId = msgId,
+            reply = cleanReply,
+            selfieUrl,
+            memoriesRecalled = memoriesCount,
+            engine = _ai.ActiveEngineName
+        });
+    }
+
+    private async Task<(CharacterCard Card, string SystemPrompt, List<ChatMessageRecord> RecentHistory, int MemoriesCount)> PrepareTurnContextAsync(
+        string convId,
+        string cardId,
+        string userMessage,
+        bool saveUserMessage,
+        string? messageUuid)
+    {
+        var recentHistory = await _db.GetChatMessages(convId, 20);
         if (recentHistory.Count == 0)
         {
             var existingCard = await _db.GetCard(cardId);
             if (existingCard != null && !string.IsNullOrWhiteSpace(existingCard.FirstMsg))
             {
                 await _db.AddMessage(convId, "assistant", existingCard.FirstMsg, null, cardId);
-                recentHistory = await _db.GetChatMessages(convId, 10);
+                recentHistory = await _db.GetChatMessages(convId, 20);
             }
         }
 
-        // 1. Save user message
-        await _db.AddMessage(convId, "user", req.Message, req.MessageUuid, cardId);
+        if (saveUserMessage)
+        {
+            await _db.AddMessage(convId, "user", userMessage, messageUuid, cardId);
+            var memoryEngine = new PartnerMemoryEngine(_db);
+            await memoryEngine.ExtractAndSaveMemories(cardId, userMessage);
+        }
 
-        // Extract and save long-term memory facts automatically
-        var memoryEngine = new PartnerMemoryEngine(_db);
-        await memoryEngine.ExtractAndSaveMemories(cardId, req.Message);
-
-        // 2. Fetch card or fallback
         var card = await _db.GetCard(cardId) ?? new CharacterCard
         {
             Id = cardId,
@@ -104,41 +226,47 @@ public class ChatController : ControllerBase
             SystemPrompt = "Speak in natural, casual everyday conversational language. Speak smoothly as a real person. NEVER use robotic or technical jargon."
         };
 
-        // 3. Check for Lorebook triggers
         var loreEntries = await _db.GetLorebooks(cardId);
-        var triggeredLore = LorebookEngine.FindTriggeredEntries(req.Message, loreEntries);
+        var triggeredLore = LorebookEngine.FindTriggeredEntries(userMessage, loreEntries);
+        var memories = await _db.GetMemories(cardId);
 
-        // 4. Build system prompt with 100% Virtual Partner Devotion, User Persona, Active Outfit, and Mood Directive
         var activeOutfit = await _db.GetSetting($"outfit_{cardId}") ?? "faded band tee & denim cutoffs";
         var activeMood = await _db.GetSetting($"mood_{cardId}") ?? "CozyCaring";
         var envState = new EnvironmentState { CardId = cardId, CurrentOutfit = activeOutfit, Location = "Cozy living room" };
         var userProfile = await _db.GetUserProfile();
-        var relState = new RelationshipState { CardId = cardId, Stage = "Committed Partner (100% Deep Intimacy & Devotion)", UserNickname = userProfile.UserNickname, PartnerNickname = card.Name, ActiveMood = activeMood };
-        var systemPrompt = SanctuaryPromptBuilder.BuildSystemPrompt(card, userProfile.UserName, null, envState, relState, userProfile);
+        var relState = new RelationshipState
+        {
+            CardId = cardId,
+            Stage = "Committed Partner (100% Deep Intimacy & Devotion)",
+            UserNickname = userProfile.UserNickname,
+            PartnerNickname = card.Name,
+            ActiveMood = activeMood
+        };
+
+        var systemPrompt = SanctuaryPromptBuilder.BuildSystemPrompt(card, userProfile.UserName, null, envState, relState, userProfile, memories);
         if (triggeredLore.Count > 0)
-        {
             systemPrompt += LorebookEngine.FormatLoreInjection(triggeredLore);
-        }
 
-        // 5. Generate AI response with multi-turn conversation context
-        var reply = await _ai.GenerateResponseAsync(systemPrompt, req.Message, recentHistory);
-        if (string.IsNullOrWhiteSpace(reply))
-        {
-            reply = "I'm right here with you. (Offline standby)";
-        }
+        return (card, systemPrompt, recentHistory, memories.Count);
+    }
 
-        // Clean selfie tags from assistant reply text
-        var cleanReply = SmartSelfieEngine.StripSelfieTags(reply);
+    private async Task<(string CleanReply, string? SelfieUrl, int MessageId)> FinalizeAssistantTurnAsync(
+        string convId,
+        string cardId,
+        CharacterCard card,
+        string userMessage,
+        string rawReply,
+        string? messageUuid)
+    {
+        var cleanReply = SmartSelfieEngine.StripSelfieTags(rawReply);
 
-        // 6. Check for selfie trigger ONLY when user explicitly asks or explicit [SELFIE] tag
         string? triggerSelfieUrl = null;
-        if (SmartSelfieEngine.ShouldAutoTriggerSelfie(req.Message) || reply.Contains("[SELFIE", StringComparison.OrdinalIgnoreCase))
+        if (SmartSelfieEngine.ShouldAutoTriggerSelfie(userMessage) || rawReply.Contains("[SELFIE", StringComparison.OrdinalIgnoreCase))
         {
-            var sdAvailable = await _sd.IsSdAvailableAsync();
-            if (sdAvailable)
+            if (await _sd.IsSdAvailableAsync())
             {
                 var wardrobe = await _db.GetSetting($"wardrobe_{cardId}") ?? "casual comfortable clothes";
-                var selfiePrompt = await SmartSelfieEngine.GenerateContextualSelfiePromptAsync(reply, req.Message, card.VisualAnchor, wardrobe, card.Name);
+                var selfiePrompt = await SmartSelfieEngine.GenerateContextualSelfiePromptAsync(rawReply, userMessage, card.VisualAnchor, wardrobe, card.Name);
                 var (selfieUrl, _) = await _sd.GenerateImageAsync(selfiePrompt);
                 triggerSelfieUrl = selfieUrl;
 
@@ -157,16 +285,18 @@ public class ChatController : ControllerBase
             }
         }
 
-        // 7. Save assistant reply with attached character-isolated image
-        var asstUuid = !string.IsNullOrEmpty(req.MessageUuid) ? $"asst_{req.MessageUuid}" : null;
+        var asstUuid = !string.IsNullOrEmpty(messageUuid) ? $"asst_{messageUuid}" : null;
         await _db.AddMessage(convId, "assistant", cleanReply, asstUuid, cardId, triggerSelfieUrl);
         await _db.AddRelationshipXp(cardId, 5);
+        var msgId = await _db.GetLastMessageId(convId);
 
-        return Ok(new
-        {
-            ok = true,
-            reply = cleanReply,
-            selfieUrl = triggerSelfieUrl
-        });
+        return (cleanReply, triggerSelfieUrl, msgId);
+    }
+
+    private async Task WriteSseEventAsync(object payload, CancellationToken ct)
+    {
+        var line = $"data: {JsonSerializer.Serialize(payload)}\n\n";
+        await Response.WriteAsync(line, Encoding.UTF8, ct);
+        await Response.Body.FlushAsync(ct);
     }
 }

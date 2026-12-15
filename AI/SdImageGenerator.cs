@@ -1,84 +1,173 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 
 namespace SanctuaryServer.AI;
+
+public sealed record DiffusionDiagnostics(bool Available, string Engine, string Endpoint);
 
 public class SdImageGenerator
 {
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(600) };
+    private readonly HttpClient _probeHttp = new() { Timeout = TimeSpan.FromSeconds(2) };
     private readonly IWebHostEnvironment _env;
+    private readonly SdSidecarManager _sidecar;
 
     public string Host { get; }
     public int SdPort { get; }
+    public string HavenDiffusionUrl { get; }
 
-    public SdImageGenerator(IWebHostEnvironment env, Microsoft.Extensions.Configuration.IConfiguration config)
+    public SdImageGenerator(IWebHostEnvironment env, IConfiguration config, SdSidecarManager sidecar)
     {
         _env = env;
-        Host = config.GetValue<string>("Sanctuary:SdServerHost") 
-            ?? config.GetValue<string>("Sanctuary:ServerHost") 
+        _sidecar = sidecar;
+        Host = config.GetValue<string>("Sanctuary:SdServerHost")
+            ?? config.GetValue<string>("Sanctuary:ServerHost")
             ?? "127.0.0.1";
         SdPort = config.GetValue<int>("Sanctuary:SdServerPort", 7860);
-    }
-
-    private async Task<string> GetActiveHostAsync()
-    {
-        var hosts = new[] { Host, "127.0.0.1" };
-        foreach (var h in hosts)
-        {
-            try
-            {
-                using var cts = new System.Threading.CancellationTokenSource(1500);
-                var resp = await _http.GetAsync($"http://{h}:{SdPort}/sdapi/v1/sd-models", cts.Token);
-                if (resp.IsSuccessStatusCode) return h;
-            }
-            catch { }
-        }
-        return Host;
+        var diffPort = config.GetValue<int>("Sanctuary:HavenDiffusionPort", 1235);
+        HavenDiffusionUrl = (config.GetValue<string>("Sanctuary:HavenDiffusionUrl") ?? $"http://127.0.0.1:{diffPort}").TrimEnd('/');
     }
 
     public async Task<bool> IsSdAvailableAsync()
     {
-        var hosts = new[] { Host, "127.0.0.1" };
+        var diag = await GetDiagnosticsAsync();
+        return diag.Available;
+    }
+
+    public async Task<DiffusionDiagnostics> GetDiagnosticsAsync()
+    {
+        if (await _sidecar.IsHavenDiffusionHealthyAsync())
+            return new DiffusionDiagnostics(true, "haven-diff-server", HavenDiffusionUrl);
+
+        var hosts = new[] { Host, "127.0.0.1" }.Distinct(StringComparer.OrdinalIgnoreCase);
         foreach (var h in hosts)
         {
             try
             {
-                using var cts = new System.Threading.CancellationTokenSource(2500);
-                var resp = await _http.GetAsync($"http://{h}:{SdPort}/sdapi/v1/sd-models", cts.Token);
-                if (resp.IsSuccessStatusCode) return true;
+                using var cts = new CancellationTokenSource(1500);
+                using var resp = await _probeHttp.GetAsync($"http://{h}:{SdPort}/sdapi/v1/sd-models", cts.Token);
+                if (resp.IsSuccessStatusCode)
+                    return new DiffusionDiagnostics(true, "sd-server", $"http://{h}:{SdPort}");
             }
             catch { }
         }
-        return false;
+        return new DiffusionDiagnostics(false, "offline_standby", "none");
     }
 
     public async Task<(string? url, string? error)> GenerateImageAsync(string prompt, string negativePrompt = "", int width = 512, int height = 768)
     {
-        var activeHost = await GetActiveHostAsync();
-        var url = $"http://{activeHost}:{SdPort}/sdapi/v1/txt2img";
         var positiveEnhancers = "raw photo, 8k uhd, dslr, high quality, film grain, Fujifilm XT3, candid selfie, natural lighting, realistic skin texture, soft shadows, sharp focus, masterpiece";
         var defaultNegatives = "(deformed, distorted, disfigured:1.3), poorly drawn, bad anatomy, wrong anatomy, extra limb, missing limb, floating limbs, (mutated hands and fingers:1.4), disconnected limbs, mutation, mutated, ugly, disgusting, blurry, amputation, watermark, signature, text, cartoon, 3d, cgi, render, illustration";
+        var effectiveNeg = string.IsNullOrEmpty(negativePrompt) ? defaultNegatives : $"{negativePrompt}, {defaultNegatives}";
 
+        // Priority 1: Bare-metal ISO C++20 haven-diff-server (:1235)
+        if (await _sidecar.IsHavenDiffusionHealthyAsync())
+        {
+            var res = await GenerateViaHavenDiffusionAsync(prompt, positiveEnhancers, effectiveNeg, width, height);
+            if (res.url != null) return res;
+            Console.Error.WriteLine($"[sanctuary-sd] haven-diff-server attempt returned error: {res.error}");
+        }
+
+        // Priority 2: Legacy sd-server (:7860)
+        return await GenerateViaLegacySdAsync(prompt, positiveEnhancers, effectiveNeg, width, height);
+    }
+
+    private async Task<(string? url, string? error)> GenerateViaHavenDiffusionAsync(
+        string prompt,
+        string positiveEnhancers,
+        string negativePrompt,
+        int width,
+        int height)
+    {
+        try
+        {
+            var matchedLoras = LoraRegistry.ResolveMatchingLoras(prompt);
+            var payload = new Dictionary<string, object>
+            {
+                ["prompt"] = $"{prompt}, {positiveEnhancers}",
+                ["negative_prompt"] = negativePrompt,
+                ["width"] = Math.Clamp(width, 256, 1536),
+                ["height"] = Math.Clamp(height, 256, 1536),
+                ["steps"] = 8
+            };
+            if (!string.IsNullOrWhiteSpace(_sidecar.ActiveModelFileName))
+                payload["model"] = _sidecar.ActiveModelFileName;
+            if (matchedLoras.Count > 0)
+                payload["loras"] = matchedLoras.Select(l => new { name = l.Name, weight = l.Weight }).ToArray();
+
+            using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var resp = await _http.PostAsync($"{HavenDiffusionUrl}/v1/images/generations", content);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var err = await resp.Content.ReadAsStringAsync();
+                return (null, $"haven-diff-server HTTP {(int)resp.StatusCode}: {err}");
+            }
+
+            var resStr = await resp.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(resStr);
+            if (doc.RootElement.TryGetProperty("data", out var dataArr) &&
+                dataArr.ValueKind == JsonValueKind.Array &&
+                dataArr.GetArrayLength() > 0)
+            {
+                var item = dataArr[0];
+                byte[]? imgBytes = null;
+
+                if (item.TryGetProperty("b64_json", out var b64Prop) && !string.IsNullOrWhiteSpace(b64Prop.GetString()))
+                {
+                    imgBytes = Convert.FromBase64String(b64Prop.GetString()!);
+                }
+                else if (item.TryGetProperty("url", out var urlProp) && !string.IsNullOrWhiteSpace(urlProp.GetString()))
+                {
+                    var rel = urlProp.GetString()!;
+                    var fetchUrl = rel.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                        ? rel
+                        : $"{HavenDiffusionUrl}{(rel.StartsWith('/') ? rel : "/" + rel)}";
+                    imgBytes = await _http.GetByteArrayAsync(fetchUrl);
+                }
+
+                if (imgBytes != null && imgBytes.Length > 0)
+                    return (await SaveUploadedImageAsync(imgBytes), null);
+            }
+
+            return (null, "haven-diff-server returned no image payload.");
+        }
+        catch (Exception ex)
+        {
+            return (null, ex.Message);
+        }
+    }
+
+    private async Task<(string? url, string? error)> GenerateViaLegacySdAsync(
+        string prompt,
+        string positiveEnhancers,
+        string negativePrompt,
+        int width,
+        int height)
+    {
+        var activeHost = await GetActiveLegacyHostAsync();
+        var url = $"http://{activeHost}:{SdPort}/sdapi/v1/txt2img";
         var enrichedPrompt = LoraRegistry.AutoInjectLoras(prompt);
 
         var payload = new
         {
             prompt = $"{enrichedPrompt}, {positiveEnhancers}",
-            negative_prompt = string.IsNullOrEmpty(negativePrompt) ? defaultNegatives : $"{negativePrompt}, {defaultNegatives}",
+            negative_prompt = negativePrompt,
             steps = 6,
             width,
             height,
             cfg_scale = 2.0
         };
 
-        var json = JsonSerializer.Serialize(payload);
-        using var content = new StringContent(json, Encoding.UTF8, "application/json");
-
+        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
         try
         {
             using var resp = await _http.PostAsync(url, content);
@@ -97,26 +186,7 @@ public class SdImageGenerator
                 if (!string.IsNullOrEmpty(base64Str))
                 {
                     var imgBytes = Convert.FromBase64String(base64Str);
-                    var fileName = $"sanctuary_gen_{Guid.NewGuid().ToString("N")[..8]}.png";
-                    
-                    // Save to WebHostEnvironment WebRootPath (source root) AND AppContext.BaseDirectory
-                    var rootDir = !string.IsNullOrEmpty(_env.WebRootPath) ? _env.WebRootPath : Path.Combine(_env.ContentRootPath, "wwwroot");
-                    var uploadsDir1 = Path.Combine(rootDir, "uploads");
-                    var uploadsDir2 = Path.Combine(AppContext.BaseDirectory, "wwwroot", "uploads");
-
-                    Directory.CreateDirectory(uploadsDir1);
-                    Directory.CreateDirectory(uploadsDir2);
-
-                    var filePath1 = Path.Combine(uploadsDir1, fileName);
-                    var filePath2 = Path.Combine(uploadsDir2, fileName);
-
-                    await File.WriteAllBytesAsync(filePath1, imgBytes);
-                    if (filePath1 != filePath2)
-                    {
-                        await File.WriteAllBytesAsync(filePath2, imgBytes);
-                    }
-
-                    return ($"/uploads/{fileName}", null);
+                    return (await SaveUploadedImageAsync(imgBytes), null);
                 }
             }
             return (null, "No image payload in response.");
@@ -126,5 +196,43 @@ public class SdImageGenerator
             Console.Error.WriteLine($"[sanctuary-sd] Failed to generate image: {ex.Message}");
             return (null, ex.Message);
         }
+    }
+
+    private async Task<string> GetActiveLegacyHostAsync()
+    {
+        var hosts = new[] { Host, "127.0.0.1" }.Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var h in hosts)
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(1500);
+                using var resp = await _probeHttp.GetAsync($"http://{h}:{SdPort}/sdapi/v1/sd-models", cts.Token);
+                if (resp.IsSuccessStatusCode) return h;
+            }
+            catch { }
+        }
+        return Host;
+    }
+
+    private async Task<string> SaveUploadedImageAsync(byte[] imgBytes)
+    {
+        var fileName = $"sanctuary_gen_{Guid.NewGuid().ToString("N")[..8]}.png";
+        var rootDir = !string.IsNullOrEmpty(_env.WebRootPath)
+            ? _env.WebRootPath
+            : Path.Combine(_env.ContentRootPath, "wwwroot");
+        var uploadsDir1 = Path.Combine(rootDir, "uploads");
+        var uploadsDir2 = Path.Combine(AppContext.BaseDirectory, "wwwroot", "uploads");
+
+        Directory.CreateDirectory(uploadsDir1);
+        Directory.CreateDirectory(uploadsDir2);
+
+        var filePath1 = Path.Combine(uploadsDir1, fileName);
+        var filePath2 = Path.Combine(uploadsDir2, fileName);
+
+        await File.WriteAllBytesAsync(filePath1, imgBytes);
+        if (!string.Equals(Path.GetFullPath(filePath1), Path.GetFullPath(filePath2), StringComparison.OrdinalIgnoreCase))
+            await File.WriteAllBytesAsync(filePath2, imgBytes);
+
+        return $"/uploads/{fileName}";
     }
 }

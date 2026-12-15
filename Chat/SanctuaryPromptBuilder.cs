@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using SanctuaryServer.AI;
 using SanctuaryServer.Models;
@@ -7,7 +8,14 @@ namespace SanctuaryServer.Chat;
 
 public static class SanctuaryPromptBuilder
 {
-    public static string BuildSystemPrompt(CharacterCard card, string userName = "User", Models.AffectState? affect = null, Models.EnvironmentState? env = null, Models.RelationshipState? rel = null, Models.UserProfile? profile = null)
+    public static string BuildSystemPrompt(
+        CharacterCard card,
+        string userName = "User",
+        Models.AffectState? affect = null,
+        Models.EnvironmentState? env = null,
+        Models.RelationshipState? rel = null,
+        Models.UserProfile? profile = null,
+        List<string>? memories = null)
     {
         var sb = new StringBuilder();
 
@@ -109,6 +117,11 @@ public static class SanctuaryPromptBuilder
         sb.AppendLine("\n\n[UNIVERSAL PERSONA & SCHEMA COMPREHENSION DIRECTIVE]");
         sb.AppendLine("Interpret all persona structures natively (natural narrative prose, W++ format, Boost syntax, AliChat tuples, JSON attributes, or Danbooru tags).");
         sb.AppendLine("Seamlessly embody all species traits, anatomical nuances, psychological depth, and kinks specified in {{char}}'s profile without requiring explicit manual configuration.");
+
+        if (memories != null && memories.Count > 0)
+        {
+            sb.Append(PartnerMemoryEngine.FormatMemoryInjection(memories));
+        }
 
         if (!string.IsNullOrEmpty(card.PostHistoryInstructions))
         {

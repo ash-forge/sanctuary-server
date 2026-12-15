@@ -2,22 +2,36 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Project Sanctuary — Sovereign Companion Platform</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Project Sanctuary v2.0 — Sovereign Companion Platform</title>
     <link rel="stylesheet" href="style.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
 <body>
+    <!-- Privacy Vault Lock Overlay (PBKDF2-SHA256 PIN Gate) -->
+    <div id="vaultLockOverlay" class="vault-overlay" style="display: none;">
+        <div class="vault-card">
+            <div class="vault-icon">🔐</div>
+            <h2>Sanctuary Privacy Vault Locked</h2>
+            <p>100% Local &amp; Offline — Enter your PIN to unlock private chats, memories, diaries, and media.</p>
+            <input type="password" id="vaultUnlockPin" inputmode="numeric" placeholder="Enter Privacy PIN" autocomplete="off" onkeydown="if(event.key==='Enter')unlockVaultUi()" />
+            <div id="vaultUnlockErr" class="vault-error"></div>
+            <button class="btn btn-primary" style="width:100%;" onclick="unlockVaultUi()">🔓 Unlock Sanctuary</button>
+        </div>
+    </div>
+
+    <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeMobileSidebar()"></div>
+
     <div class="app-layout">
         <!-- Sidebar Navigation -->
-        <aside class="sidebar">
+        <aside class="sidebar" id="mainSidebar">
             <div class="brand">
                 <div class="brand-icon">🏛️</div>
                 <div class="brand-text">
                     <h1>Sanctuary</h1>
-                    <span class="badge">100% Sovereign Offline</span>
+                    <span class="badge">v2.0 Sovereign Offline</span>
                 </div>
             </div>
 
@@ -64,15 +78,17 @@
             <!-- Top Bar -->
             <header class="top-bar">
                 <div class="active-companion-info">
+                    <button class="mobile-menu-btn" onclick="openMobileSidebar()" aria-label="Open menu">☰</button>
                     <div class="companion-avatar-sm" id="headerAvatar">💃</div>
-                    <div>
+                    <div class="header-meta">
                         <h2 id="headerName">Riley Jensen</h2>
                         <span class="companion-status" id="headerStatus">💖 100% Unconstrained Devotion</span>
                     </div>
                 </div>
                 <div class="top-actions">
-                    <button class="btn btn-outline" onclick="triggerInstantSelfie()">📷 Instant Selfie</button>
-                    <button class="btn btn-primary" onclick="checkHealth()">⚡ Server Health</button>
+                    <button class="btn btn-outline btn-compact" onclick="triggerInstantSelfie()" title="Generate Local Selfie">📷 <span class="btn-hide-xs">Selfie</span></button>
+                    <button class="btn btn-outline btn-compact" id="vaultQuickBtn" onclick="quickLockVault()" title="Lock Privacy Vault">🔒 <span class="btn-hide-xs">Lock</span></button>
+                    <button class="btn btn-primary btn-compact" onclick="openStatusTab()" title="Sovereign System Status">⚡ <span class="btn-hide-xs">Status</span></button>
                 </div>
             </header>
 
@@ -93,7 +109,7 @@
                     </div>
 
                     <div class="chat-input-wrapper">
-                        <textarea id="chatInput" placeholder="Write an unconstrained message..." rows="1"></textarea>
+                        <textarea id="chatInput" placeholder="Write a private message..." rows="1"></textarea>
                         <button id="sendBtn" class="btn btn-primary">Send ➔</button>
                     </div>
                 </div>
@@ -228,13 +244,28 @@
                         <button class="btn btn-primary" onclick="saveWardrobe()">Apply Outfit 👗</button>
                     </div>
 
-                    <div class="card-hero">
+                    <div class="card-hero" style="margin-bottom: 20px;">
                         <h3 style="margin-bottom: 10px; font-size: 16px;">Send Surprise Gift</h3>
                         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
                             <button class="btn btn-outline" onclick="sendGift('Flowers 💐')">Flowers 💐</button>
                             <button class="btn btn-outline" onclick="sendGift('Chocolates 🍫')">Chocolates 🍫</button>
                             <button class="btn btn-outline" onclick="sendGift('Diamond Ring 💍')">Diamond Ring 💍</button>
                             <button class="btn btn-outline" onclick="sendGift('Warm Coffee ☕')">Warm Coffee ☕</button>
+                        </div>
+                    </div>
+
+                    <div class="card-hero">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+                            <h3 style="font-size: 16px;">🧠 Private Long-Term Memories</h3>
+                            <button class="btn btn-outline" style="padding:5px 10px; font-size:11px;" onclick="loadCompanionMemories()">🔄 Refresh</button>
+                        </div>
+                        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">Stored 100% locally in SQLite and automatically recalled into every conversation with this companion — never uploaded or used to train third-party models.</p>
+                        <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+                            <input type="text" id="newMemoryInput" placeholder="Add a fact or preference to remember forever..." style="flex:1; min-width:180px; padding:10px 14px; border-radius:12px; background:rgba(0,0,0,0.35); border:1px solid var(--border-glass); color:#fff; font-size:13px;" onkeydown="if(event.key==='Enter')addCompanionMemory()" />
+                            <button class="btn btn-primary" onclick="addCompanionMemory()">💾 Remember</button>
+                        </div>
+                        <div id="companionMemoriesList" style="display:flex; flex-direction:column; gap:8px;">
+                            <p style="font-size:12px; color:var(--text-muted);">Select a companion to view saved private memories.</p>
                         </div>
                     </div>
                 </div>
@@ -294,10 +325,24 @@
 
             <!-- 6. System Status -->
             <section id="tab-settings" class="tab-page">
-                <div style="max-width: 700px;">
-                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 16px;">⚙️ Sovereign System Status</h2>
-                    <div class="card-hero" id="statusBox">
+                <div style="max-width: 760px;">
+                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 16px;">⚙️ Sovereign System Status &amp; Privacy Vault</h2>
+                    <div class="card-hero" id="statusBox" style="margin-bottom: 16px;">
                         <p>Loading server diagnostics...</p>
+                    </div>
+                    <div class="card-hero" style="border-color: rgba(16, 185, 129, 0.35);">
+                        <h3 style="font-size: 16px; margin-bottom: 8px; color: #34d399;">🔐 Privacy Vault PIN Protection</h3>
+                        <p style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 12px;">Protect all private chats, memories, diaries, database tables, and generated selfies with a PBKDF2-SHA256 hashed PIN. Zero telemetry — everything stays strictly on your hardware.</p>
+                        <div id="vaultStatusBadge" style="font-size: 12.5px; margin-bottom: 12px; color: #cbd5e1;">Checking vault status...</div>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                            <input type="password" id="vaultPinCurrent" inputmode="numeric" placeholder="Current PIN (if set)" style="flex:1; min-width:150px; padding:10px 12px; border-radius:10px; background:rgba(0,0,0,0.35); border:1px solid var(--border-glass); color:#fff; font-size:13px;" />
+                            <input type="password" id="vaultPinNew" inputmode="numeric" placeholder="New PIN (4+ chars)" style="flex:1; min-width:150px; padding:10px 12px; border-radius:10px; background:rgba(0,0,0,0.35); border:1px solid var(--border-glass); color:#fff; font-size:13px;" />
+                        </div>
+                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                            <button class="btn btn-primary" onclick="saveVaultPin()">Save PIN</button>
+                            <button class="btn btn-outline" onclick="quickLockVault()">🔒 Lock Now</button>
+                            <button class="btn btn-outline" onclick="clearVaultPin()" style="border-color:rgba(239,68,68,0.4); color:#fca5a5;">Remove PIN</button>
+                        </div>
                     </div>
                 </div>
             </section>

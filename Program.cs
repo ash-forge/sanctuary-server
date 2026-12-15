@@ -1,44 +1,55 @@
 using System;
+using System.Net;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using SanctuaryServer.AI;
 using SanctuaryServer.Data;
+using SanctuaryServer.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
 var hostStr = builder.Configuration.GetValue<string>("Sanctuary:ServerHost") ?? "127.0.0.1";
 var port = builder.Configuration.GetValue<int>("Sanctuary:ServerPort", 5200);
+var envUrls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS");
 
-builder.WebHost.ConfigureKestrel(options =>
+if (string.IsNullOrWhiteSpace(envUrls))
 {
-    // 1. Always bind to localhost for desktop apps & local tools
-    options.Listen(System.Net.IPAddress.Loopback, port);
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        // 1. Always bind to localhost for desktop apps & local tools
+        options.Listen(IPAddress.Loopback, port);
 
-    // 2. Bind to configured ServerHost (0.0.0.0, mesh IP, or custom LAN IP)
-    if (hostStr == "0.0.0.0")
-    {
-        options.Listen(System.Net.IPAddress.Any, port);
-    }
-    else if (System.Net.IPAddress.TryParse(hostStr, out var configuredIp) && !configuredIp.Equals(System.Net.IPAddress.Loopback))
-    {
-        try
+        // 2. Bind to configured ServerHost (0.0.0.0, mesh IP, or custom LAN IP)
+        if (hostStr == "0.0.0.0")
         {
-            options.Listen(configuredIp, port);
-            Console.WriteLine($"[Security] Bound to configured network interface: {configuredIp}:{port}");
+            options.Listen(IPAddress.Any, port);
         }
-        catch (Exception ex)
+        else if (IPAddress.TryParse(hostStr, out var configuredIp) && !configuredIp.Equals(IPAddress.Loopback))
         {
-            Console.WriteLine($"[Security Warning] Could not bind to {configuredIp}: {ex.Message}");
+            try
+            {
+                options.Listen(configuredIp, port);
+                Console.WriteLine($"[Security] Bound to configured network interface: {configuredIp}:{port}");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Security Warning] Could not bind to {configuredIp}: {ex.Message}");
+            }
         }
-    }
-});
+    });
+}
 
 builder.Services.AddSingleton<Database>();
+builder.Services.AddSingleton<VaultSecurityService>();
 builder.Services.AddSingleton<LocalInferenceEngine>();
-builder.Services.AddSingleton<SdImageGenerator>();
 builder.Services.AddSingleton<SdSidecarManager>();
+builder.Services.AddSingleton<SdImageGenerator>();
 builder.Services.AddSingleton<NeuralVoiceService>();
+
 builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy =>
@@ -50,7 +61,51 @@ builder.Services.AddControllers();
 
 var app = builder.Build();
 
+// Zero-telemetry privacy & hardening headers
+app.Use(async (context, next) =>
+{
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+    context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    context.Response.Headers["Permissions-Policy"] = "geolocation=(), camera=(), interest-cohort=()";
+    context.Response.Headers["X-Sanctuary-Privacy"] = "100%-local-zero-telemetry";
+    await next();
+});
+
 app.UseCors();
+
+// Enforce Privacy Vault PIN lock across API routes & private /uploads/ media
+app.Use(async (context, next) =>
+{
+    var vault = context.RequestServices.GetRequiredService<VaultSecurityService>();
+    if (vault.IsLocked)
+    {
+        var path = context.Request.Path.Value ?? "";
+        var isAllowedWhileLocked =
+            path.StartsWith("/api/vault", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/api/health", StringComparison.OrdinalIgnoreCase);
+
+        var isProtectedPath =
+            path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase);
+
+        if (isProtectedPath && !isAllowedWhileLocked)
+        {
+            context.Response.StatusCode = StatusCodes.Status423Locked;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                ok = false,
+                isLocked = true,
+                error = "Sanctuary Privacy Vault is locked. Unlock with your PIN to access private chats and media."
+            }));
+            return;
+        }
+    }
+
+    await next();
+});
+
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
@@ -69,9 +124,9 @@ app.Lifetime.ApplicationStopping.Register(() =>
 });
 
 Console.WriteLine("=================================================");
-Console.WriteLine("  🏛️ PROJECT SANCTUARY SERVER - ONLINE");
+Console.WriteLine("  🏛️ PROJECT SANCTUARY SERVER v2.0 - ONLINE");
 Console.WriteLine($"  Web UI: http://{hostStr}:{port}");
-Console.WriteLine("  100% Offline & Self-Hosted Privacy Engine");
+Console.WriteLine("  100% Local & Sovereign — Zero Cloud Telemetry");
 Console.WriteLine("=================================================");
 
 app.Run();

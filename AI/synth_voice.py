@@ -1,57 +1,71 @@
-import sys
 import os
 import re
+import sys
 import argparse
-import asyncio
+from pathlib import Path
+
 
 def clean_dialogue(text: str) -> str:
-    # Strip asterisks *actions*
     cleaned = re.sub(r"\*.*?\*", " ", text)
-    # Strip parentheticals (stage directions)
     cleaned = re.sub(r"\(.*?\)", " ", cleaned)
-    # Strip pause/macro tags
     cleaned = cleaned.replace("<pause>", " ").replace("<br>", " ").replace("\n", " ")
-    # Normalize whitespace
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return cleaned
+    return re.sub(r"\s+", " ", cleaned).strip()
 
-async def synthesize_edge(text: str, voice: str, output_path: str):
-    import edge_tts
-    # Pacing: -4% relaxed rate, +1Hz vocal warmth
-    communicate = edge_tts.Communicate(text, voice, rate="-4%", pitch="+1Hz")
-    await communicate.save(output_path)
+
+def find_kokoro_assets():
+    home = Path.home()
+    search_dirs = [
+        home / "HavenSuite" / "models" / "voices",
+        home / "kokoro",
+        Path("./models/voices"),
+    ]
+    for d in search_dirs:
+        if not d.exists():
+            continue
+        for model_name in ("kokoro-v1.0.onnx", "kokoro-v0_19.onnx"):
+            m = d / model_name
+            v = d / "voices-v1.0.bin"
+            if not v.exists():
+                v = d / "voices.bin"
+            if m.exists() and v.exists():
+                return str(m), str(v)
+    return None, None
+
 
 def synthesize_kokoro(text: str, voice: str, output_path: str):
     import soundfile as sf
     from kokoro_onnx import Kokoro
-    model_p = r"C:\Users\admin\kokoro\kokoro-v0_19.onnx"
-    voices_p = r"C:\Users\admin\kokoro\voices.bin"
+
+    model_p, voices_p = find_kokoro_assets()
+    if not model_p or not voices_p:
+        raise FileNotFoundError("Local Kokoro ONNX assets not found in ~/HavenSuite/models/voices or ~/kokoro")
+
     kokoro = Kokoro(model_p, voices_p)
     samples, sample_rate = kokoro.create(text, voice=voice, speed=0.96, lang="en-us")
     sf.write(output_path, samples, sample_rate)
 
+
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="Sanctuary 100% Offline Local Kokoro Voice Synthesizer")
     parser.add_argument("--text", required=True)
-    parser.add_argument("--voice", default="en-US-AvaMultilingualNeural")
+    parser.add_argument("--voice", default="af_heart")
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
 
-    cleaned = clean_dialogue(args.text)
-    if not cleaned:
-        cleaned = "Hey there..."
+    cleaned = clean_dialogue(args.text) or "Hey there..."
+    voice = args.voice.strip().lower()
 
-    voice = args.voice.strip()
+    kokoro_voices = {
+        "af_heart", "af_bella", "af_nicole", "af_sarah", "af_sky",
+        "am_adam", "am_michael", "bf_emma", "bf_isabella", "bm_george", "bm_lewis", "af"
+    }
+    if voice not in kokoro_voices:
+        voice = "af_heart"
 
-    # Kokoro voice check
-    kokoro_voices = ["af_heart", "af_bella", "af_nicole", "af_sarah", "af_sky", "am_adam", "am_michael", "bf_emma", "bf_isabella", "bm_george", "bm_lewis", "af"]
-    if voice.lower() in kokoro_voices:
-        synthesize_kokoro(cleaned, voice.lower(), args.output)
-    else:
-        # Fallback / High-end Multilingual Neural Voice
-        asyncio.run(synthesize_edge(cleaned, voice, args.output))
-
+    # Strict offline synthesis — zero cloud TTS calls
+    synthesize_kokoro(cleaned, voice, args.output)
     print(f"DONE:{args.output}")
+
 
 if __name__ == "__main__":
     main()

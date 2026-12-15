@@ -1,8 +1,14 @@
 using System;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using SanctuaryServer.AI;
 using SanctuaryServer.Data;
+using SanctuaryServer.Security;
 
 namespace SanctuaryServer.Controllers;
 
@@ -13,24 +19,45 @@ public class ApiController : ControllerBase
     private readonly Database _db;
     private readonly LocalInferenceEngine _ai;
     private readonly SdSidecarManager _sd;
+    private readonly SdImageGenerator _sdGen;
+    private readonly NeuralVoiceService _voice;
+    private readonly VaultSecurityService _vault;
 
-    public ApiController(Database db, LocalInferenceEngine ai, SdSidecarManager sd)
+    public ApiController(
+        Database db,
+        LocalInferenceEngine ai,
+        SdSidecarManager sd,
+        SdImageGenerator sdGen,
+        NeuralVoiceService voice,
+        VaultSecurityService vault)
     {
         _db = db;
         _ai = ai;
         _sd = sd;
+        _sdGen = sdGen;
+        _voice = voice;
+        _vault = vault;
     }
 
     [HttpGet("health")]
     public async Task<IActionResult> Health()
     {
-        var aiHealthy = await _ai.IsHealthyAsync();
+        var llm = await _ai.GetDiagnosticsAsync();
+        var diff = await _sdGen.GetDiagnosticsAsync();
+        var voice = await _voice.GetDiagnosticsAsync();
+        var vault = await _vault.GetStatusAsync();
+
         return Ok(new
         {
             status = "online",
             app = "Project Sanctuary Server",
-            version = "1.0.0-offline",
-            ai_status = aiHealthy ? "ready" : "offline_standby",
+            version = "2.0.0-sovereign",
+            privacy = "100%-local-zero-telemetry",
+            ai_status = llm.Healthy ? $"ready ({llm.Engine})" : "offline_standby",
+            llm = new { healthy = llm.Healthy, engine = llm.Engine, endpoint = llm.Endpoint, activeModel = llm.ActiveModel },
+            diffusion = new { available = diff.Available, engine = diff.Engine, endpoint = diff.Endpoint },
+            voice = new { offlineOnly = voice.OfflineOnly, engine = voice.ActiveEngine, available = voice.Available },
+            vault = new { hasPin = vault.HasPin, isLocked = vault.IsLocked },
             timestamp = DateTime.UtcNow
         });
     }
@@ -57,12 +84,22 @@ public class ApiController : ControllerBase
         return Ok(new { ok = true, card });
     }
 
+    [HttpPost("cards/import-json")]
+    public async Task<IActionResult> ImportCardJson([FromBody] JsonElement payload)
+    {
+        var rawJson = payload.GetRawText();
+        var card = await TavernImportEngine.ImportFromJsonAsync(rawJson, _db);
+        if (card != null)
+            return Ok(new { ok = true, card });
+        return BadRequest(new { ok = false, error = "Failed to parse character card JSON." });
+    }
+
     [HttpPost("cards/upload")]
-    public async Task<IActionResult> UploadCardFile(Microsoft.AspNetCore.Http.IFormFile file)
+    public async Task<IActionResult> UploadCardFile(IFormFile file)
     {
         if (file == null || file.Length == 0) return BadRequest("File is empty.");
 
-        using var ms = new System.IO.MemoryStream();
+        using var ms = new MemoryStream();
         await file.CopyToAsync(ms);
         var bytes = ms.ToArray();
 
@@ -70,17 +107,16 @@ public class ApiController : ControllerBase
         if (file.FileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
         {
             card = Cards.CardParser.ParsePng(bytes);
-
-            // Save the PNG image as the character avatar
-            var avatarDir = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "wwwroot", "avatars");
-            System.IO.Directory.CreateDirectory(avatarDir);
-            var avatarFile = System.IO.Path.Combine(avatarDir, $"{card.Id}.png");
+            var safeId = Regex.Replace(card.Id, @"[^a-zA-Z0-9_\-]", "_");
+            var avatarDir = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "avatars");
+            Directory.CreateDirectory(avatarDir);
+            var avatarFile = Path.Combine(avatarDir, $"{safeId}.png");
             await System.IO.File.WriteAllBytesAsync(avatarFile, bytes);
-            card.AvatarPath = $"/avatars/{card.Id}.png";
+            card.AvatarPath = $"/avatars/{safeId}.png";
         }
         else
         {
-            var json = System.Text.Encoding.UTF8.GetString(bytes);
+            var json = Encoding.UTF8.GetString(bytes);
             card = Cards.CardParser.ParseJson(json);
         }
 
@@ -99,10 +135,7 @@ public class ApiController : ControllerBase
     public async Task<IActionResult> CloneCard(string id)
     {
         var clone = await _db.CloneCard(id);
-        if (clone != null)
-        {
-            return Ok(new { ok = true, card = clone });
-        }
+        if (clone != null) return Ok(new { ok = true, card = clone });
         return NotFound(new { ok = false, error = "Card not found." });
     }
 
@@ -124,12 +157,12 @@ public class ApiController : ControllerBase
                 scenario = card.Scenario,
                 first_mes = card.FirstMsg,
                 mes_example = card.MesExample ?? "",
-                creator_notes = "Exported from Sanctuary Sovereign Studio",
-                system_prompt = "",
-                post_history_instructions = "",
-                tags = new[] { "Sanctuary", "Companion" },
+                creator_notes = "Exported from Sanctuary Sovereign Studio v2.0",
+                system_prompt = card.SystemPrompt ?? "",
+                post_history_instructions = card.PostHistoryInstructions ?? "",
+                tags = new[] { "Sanctuary", "Companion", "Sovereign" },
                 creator = "Sanctuary Server",
-                character_version = "1.0",
+                character_version = "2.0",
                 alternate_greetings = Array.Empty<string>(),
                 extensions = new
                 {
@@ -139,8 +172,37 @@ public class ApiController : ControllerBase
             }
         };
 
-        var jsonBytes = System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(tavernV2, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
-        return File(jsonBytes, "application/json", $"{card.Name.Replace(" ", "_")}_TavernV2.json");
+        var safeName = Regex.Replace(card.Name ?? "Companion", @"[^a-zA-Z0-9_\-]", "_");
+        var jsonBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(tavernV2, new JsonSerializerOptions { WriteIndented = true }));
+        return File(jsonBytes, "application/json", $"{safeName}_TavernV2.json");
+    }
+
+    // Per-companion long-term private memory CRUD
+    public record AddMemoryDto(string Fact, string? Category = "important");
+
+    [HttpGet("memories/{cardId}")]
+    public async Task<IActionResult> GetCardMemories(string cardId)
+    {
+        var items = await _db.GetMemoryEntries(cardId);
+        return Ok(new { ok = true, cardId, count = items.Count, memories = items });
+    }
+
+    [HttpPost("memories/{cardId}")]
+    public async Task<IActionResult> AddCardMemory(string cardId, [FromBody] AddMemoryDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Fact))
+            return BadRequest(new { ok = false, error = "Memory fact is required." });
+
+        await _db.AddMemoryIfUnique(cardId, dto.Fact.Trim(), string.IsNullOrWhiteSpace(dto.Category) ? "important" : dto.Category.Trim());
+        var items = await _db.GetMemoryEntries(cardId);
+        return Ok(new { ok = true, count = items.Count, memories = items });
+    }
+
+    [HttpDelete("memories/{id:int}")]
+    public async Task<IActionResult> DeleteCardMemory(int id)
+    {
+        var ok = await _db.DeleteMemory(id);
+        return ok ? Ok(new { ok = true }) : NotFound(new { ok = false, error = "Memory not found." });
     }
 
     [HttpGet("database/stats")]
@@ -153,19 +215,17 @@ public class ApiController : ControllerBase
     [HttpGet("database/table/{tableName}")]
     public async Task<IActionResult> GetTableData(string tableName, [FromQuery] int limit = 100, [FromQuery] int offset = 0)
     {
-        var rows = await _db.GetTableRows(tableName, limit, offset);
+        var clampedLimit = Math.Clamp(limit, 1, 500);
+        var clampedOffset = Math.Max(0, offset);
+        var rows = await _db.GetTableRows(tableName, clampedLimit, clampedOffset);
         return Ok(new { ok = true, table = tableName, count = rows.Count, rows });
     }
 
     [HttpGet("database/backup")]
     public IActionResult DownloadDatabaseBackup()
     {
-        var appData = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SanctuaryServer");
-        var dbPath = System.IO.Path.Combine(appData, "sanctuary.db");
-
-        if (!System.IO.File.Exists(dbPath)) return NotFound("Database file not found.");
-
-        var stream = System.IO.File.OpenRead(dbPath);
+        if (!System.IO.File.Exists(_db.DbPath)) return NotFound("Database file not found.");
+        var stream = System.IO.File.OpenRead(_db.DbPath);
         return File(stream, "application/octet-stream", $"sanctuary_backup_{DateTime.UtcNow:yyyyMMdd_HHmmss}.db");
     }
 
@@ -195,10 +255,8 @@ public class ApiController : ControllerBase
         if (string.IsNullOrWhiteSpace(req.Url)) return BadRequest(new { ok = false, error = "URL is required." });
         var (success, path, error) = await ModelDownloaderEngine.DownloadLoraAsync(req.Url, req.CustomName);
         if (success)
-        {
             return Ok(new { ok = true, message = "LoRA downloaded successfully!", path });
-        }
-        return StatusCode(500, new { ok = false, error });
+        return BadRequest(new { ok = false, error });
     }
 
     [HttpGet("sd/models")]
@@ -208,6 +266,7 @@ public class ApiController : ControllerBase
         return Ok(new
         {
             activeModel = _sd.ActiveModelFileName,
+            activeEngine = _sd.ActiveEngine,
             models
         });
     }
@@ -220,9 +279,7 @@ public class ApiController : ControllerBase
         if (string.IsNullOrWhiteSpace(req.ModelFileName)) return BadRequest(new { ok = false, error = "Model file name is required." });
         var success = await _sd.SwitchBaseModelAsync(req.ModelFileName);
         if (success)
-        {
-            return Ok(new { ok = true, activeModel = _sd.ActiveModelFileName, message = $"Successfully switched base diffusion model to {req.ModelFileName}!" });
-        }
+            return Ok(new { ok = true, activeModel = _sd.ActiveModelFileName, message = $"Successfully switched base diffusion model to {_sd.ActiveModelFileName}!" });
         return StatusCode(500, new { ok = false, error = $"Failed to hot-swap to model {req.ModelFileName}." });
     }
 }

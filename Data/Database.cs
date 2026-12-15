@@ -9,18 +9,29 @@ namespace SanctuaryServer.Data;
 public class Database
 {
     private readonly string _dbPath;
+    public string DbPath => _dbPath;
 
     public Database()
     {
-        var appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SanctuaryServer");
-        Directory.CreateDirectory(appData);
-        _dbPath = Path.Combine(appData, "sanctuary.db");
-
-        // Migrate legacy db from bin directory if present and new persistent db does not exist yet
-        var legacyDbPath = Path.Combine(AppContext.BaseDirectory, "Data", "sanctuary.db");
-        if (!File.Exists(_dbPath) && File.Exists(legacyDbPath))
+        var envOverride = Environment.GetEnvironmentVariable("SANCTUARY_DB_PATH");
+        if (!string.IsNullOrWhiteSpace(envOverride))
         {
-            try { File.Copy(legacyDbPath, _dbPath); } catch { }
+            var dir = Path.GetDirectoryName(Path.GetFullPath(envOverride));
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            _dbPath = Path.GetFullPath(envOverride);
+        }
+        else
+        {
+            var appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SanctuaryServer");
+            Directory.CreateDirectory(appData);
+            _dbPath = Path.Combine(appData, "sanctuary.db");
+
+            // Migrate legacy db from bin directory if present and new persistent db does not exist yet
+            var legacyDbPath = Path.Combine(AppContext.BaseDirectory, "Data", "sanctuary.db");
+            if (!File.Exists(_dbPath) && File.Exists(legacyDbPath))
+            {
+                try { File.Copy(legacyDbPath, _dbPath); } catch { }
+            }
         }
 
         Initialize();
@@ -597,12 +608,13 @@ public class Database
         return list;
     });
 
-    public Task<List<Models.ChatMessageRecord>> GetChatMessages(string conversationId, int limit = 50) => Task.Run(() =>
+    public Task<List<Models.ChatMessageRecord>> GetChatMessages(string conversationId, int limit = 24) => Task.Run(() =>
     {
         var list = new List<Models.ChatMessageRecord>();
         using var conn = Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT id, role, content, msg_uuid, image_url, created_at FROM messages WHERE conversation_id = $c ORDER BY id ASC LIMIT $l";
+        // Fetch the MOST RECENT N messages (not the oldest N) and return in chronological order
+        cmd.CommandText = "SELECT id, role, content, msg_uuid, image_url, created_at FROM messages WHERE conversation_id = $c ORDER BY id DESC LIMIT $l";
         cmd.Parameters.AddWithValue("$c", conversationId);
         cmd.Parameters.AddWithValue("$l", limit);
         using var r = cmd.ExecuteReader();
@@ -618,7 +630,53 @@ public class Database
                 CreatedAt = r.GetString(5)
             });
         }
+        list.Reverse();
         return list;
+    });
+
+    public Task<bool> DeleteMessage(int id) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM messages WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteNonQuery() > 0;
+    });
+
+    public Task<bool> UpdateMessage(int id, string content) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE messages SET content = $cnt WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$cnt", content);
+        return cmd.ExecuteNonQuery() > 0;
+    });
+
+    public Task<bool> DeleteLastAssistantMessage(string conversationId) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            DELETE FROM messages
+            WHERE id = (
+                SELECT id FROM messages
+                WHERE conversation_id = $c AND role = 'assistant'
+                ORDER BY id DESC LIMIT 1
+            );
+            """;
+        cmd.Parameters.AddWithValue("$c", conversationId);
+        return cmd.ExecuteNonQuery() > 0;
+    });
+
+    public Task<int> GetLastMessageId(string conversationId) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id FROM messages WHERE conversation_id = $c ORDER BY id DESC LIMIT 1;";
+        cmd.Parameters.AddWithValue("$c", conversationId);
+        var val = cmd.ExecuteScalar();
+        return val == null || val == DBNull.Value ? 0 : Convert.ToInt32(val);
     });
 
     public Task ResetAllChats() => Task.Run(async () =>
@@ -944,6 +1002,24 @@ public class Database
         cmd.ExecuteNonQuery();
     });
 
+    public Task<bool> AddMemoryIfUnique(string cardId, string fact, string category = "general") => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var check = conn.CreateCommand();
+        check.CommandText = "SELECT COUNT(*) FROM memories WHERE card_id = $cardId AND LOWER(fact) = LOWER($fact);";
+        check.Parameters.AddWithValue("$cardId", cardId);
+        check.Parameters.AddWithValue("$fact", fact);
+        if (Convert.ToInt32(check.ExecuteScalar()) > 0) return false;
+
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "INSERT INTO memories (card_id, fact, category) VALUES ($cardId, $fact, $cat);";
+        cmd.Parameters.AddWithValue("$cardId", cardId);
+        cmd.Parameters.AddWithValue("$fact", fact);
+        cmd.Parameters.AddWithValue("$cat", category);
+        cmd.ExecuteNonQuery();
+        return true;
+    });
+
     public Task<List<string>> GetMemories(string cardId) => Task.Run(() =>
     {
         var list = new List<string>();
@@ -954,6 +1030,38 @@ public class Database
         using var r = cmd.ExecuteReader();
         while (r.Read()) list.Add(r.GetString(0));
         return list;
+    });
+
+    public Task<List<object>> GetMemoryEntries(string cardId, int limit = 50) => Task.Run(() =>
+    {
+        var list = new List<object>();
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id, card_id, fact, category, created_at FROM memories WHERE card_id = $cardId ORDER BY id DESC LIMIT $lim;";
+        cmd.Parameters.AddWithValue("$cardId", cardId);
+        cmd.Parameters.AddWithValue("$lim", limit);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new
+            {
+                id = r.GetInt32(0),
+                cardId = r.GetString(1),
+                fact = r.GetString(2),
+                category = r.IsDBNull(3) ? "general" : r.GetString(3),
+                createdAt = r.IsDBNull(4) ? "" : r.GetString(4)
+            });
+        }
+        return list;
+    });
+
+    public Task<bool> DeleteMemory(int id) => Task.Run(() =>
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM memories WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteNonQuery() > 0;
     });
 
     public Task CreateGroupChat(string groupId, string title, List<string> cardIds) => Task.Run(() =>

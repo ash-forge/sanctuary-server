@@ -2,27 +2,52 @@ let cards = [];
 let activeCard = null;
 let activeTab = 'chat';
 let momentsSubTab = 'photos';
+let vaultState = { hasPin: false, isLocked: false };
+let activeAudioEl = null;
+
+function openMobileSidebar() {
+    document.getElementById('mainSidebar')?.classList.add('open');
+    document.getElementById('sidebarOverlay')?.classList.add('show');
+}
+
+function closeMobileSidebar() {
+    document.getElementById('mainSidebar')?.classList.remove('open');
+    document.getElementById('sidebarOverlay')?.classList.remove('show');
+}
+
+function openStatusTab() {
+    document.querySelector('[data-tab="settings"]')?.click();
+    checkHealth();
+}
 
 document.addEventListener('DOMContentLoaded', async () => {
     setupNavigation();
-    await loadCards();
-    await loadFantasyMatrix();
+    const locked = await checkVaultStatus();
+    if (!locked) {
+        await loadCards();
+        await loadFantasyMatrix();
+    }
     await checkHealth();
 });
 
 function setupNavigation() {
     document.querySelectorAll('.nav-item').forEach(btn => {
         btn.addEventListener('click', () => {
+            closeMobileSidebar();
+            const tab = btn.getAttribute('data-tab');
+            if (!tab) return;
             document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
             document.querySelectorAll('.tab-page').forEach(p => p.classList.remove('active'));
             btn.classList.add('active');
-            activeTab = btn.getAttribute('data-tab');
+            activeTab = tab;
             const page = document.getElementById('tab-' + activeTab);
             if (page) page.classList.add('active');
 
             if (activeTab === 'moments') loadMoments();
+            if (activeTab === 'partner') loadCompanionMemories();
             if (activeTab === 'matrix' && !matrixData) loadFantasyMatrix();
             if (activeTab === 'loras') loadInstalledLoras();
+            if (activeTab === 'settings') checkHealth();
         });
     });
 
@@ -237,9 +262,11 @@ function renderLoungeCards() {
 
 function selectCompanion(c) {
     activeCard = c;
+    closeMobileSidebar();
     renderCompanionPills();
     updateActiveCompanionHeader();
     loadChatHistory();
+    if (activeTab === 'partner') loadCompanionMemories();
 }
 
 function startChatWith(cardId) {
@@ -291,16 +318,17 @@ async function loadChatHistory() {
 
         if (!list || list.length === 0) {
             if (activeCard.firstMsg) {
-                renderAssistantMessage(activeCard.firstMsg, null);
+                renderAssistantMessage(activeCard.firstMsg, null, null);
             } else {
-                renderAssistantMessage(`Hey babe! I'm right here with you. What's on your mind? ❤️`, null);
+                renderAssistantMessage(`Hey babe! I'm right here with you. What's on your mind? ❤️`, null, null);
             }
         } else {
-            list.forEach(msg => {
+            list.forEach((msg, idx) => {
+                const isLast = idx === list.length - 1;
                 if (msg.role === 'user') {
-                    renderUserMessage(msg.content);
+                    renderUserMessage(msg.content, msg.id);
                 } else {
-                    renderAssistantMessage(msg.content, msg.imageUrl);
+                    renderAssistantMessage(msg.content, msg.imageUrl, msg.id, isLast);
                 }
             });
         }
@@ -336,20 +364,57 @@ function formatNarrativeText(text) {
     return safe;
 }
 
-function renderUserMessage(text) {
+function renderUserMessage(text, messageId = null) {
     const history = document.getElementById('messageHistory');
     const div = document.createElement('div');
     div.className = 'msg-bubble user';
-    div.innerHTML = `<div class="msg-header"><span class="msg-author">You</span></div><div class="msg-text">${escapeHtml(text)}</div>`;
+    if (messageId) div.dataset.msgId = messageId;
+
+    const header = document.createElement('div');
+    header.className = 'msg-header';
+    const author = document.createElement('span');
+    author.className = 'msg-author';
+    author.textContent = 'You';
+    header.appendChild(author);
+
+    if (messageId) {
+        const actions = document.createElement('div');
+        actions.className = 'msg-actions';
+
+        const editBtn = document.createElement('button');
+        editBtn.className = 'msg-mini-btn';
+        editBtn.textContent = '✏️';
+        editBtn.title = 'Edit message';
+        editBtn.onclick = () => editChatMessage(messageId, text);
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'msg-mini-btn danger';
+        delBtn.textContent = '🗑';
+        delBtn.title = 'Delete message';
+        delBtn.onclick = () => deleteChatMessage(messageId);
+
+        actions.appendChild(editBtn);
+        actions.appendChild(delBtn);
+        header.appendChild(actions);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'msg-text';
+    body.innerHTML = escapeHtml(text);
+
+    div.appendChild(header);
+    div.appendChild(body);
     history.appendChild(div);
     history.scrollTop = history.scrollHeight;
+    return div;
 }
 
-function renderAssistantMessage(text, imageUrl) {
+function renderAssistantMessage(text, imageUrl, messageId = null, allowRegen = false) {
     const history = document.getElementById('messageHistory');
     const div = document.createElement('div');
     div.className = 'msg-bubble assistant';
-    
+    if (messageId) div.dataset.msgId = messageId;
+
     const header = document.createElement('div');
     header.className = 'msg-header';
 
@@ -357,13 +422,44 @@ function renderAssistantMessage(text, imageUrl) {
     authorSpan.className = 'msg-author';
     authorSpan.textContent = activeCard ? activeCard.name : 'Partner';
 
+    const actions = document.createElement('div');
+    actions.className = 'msg-actions';
+
     const voiceBtn = document.createElement('button');
     voiceBtn.className = 'msg-voice-btn';
-    voiceBtn.textContent = '▶ Voice Note';
-    voiceBtn.onclick = () => playVoiceText(text);
+    voiceBtn.textContent = '▶ Voice';
+    voiceBtn.title = 'Play 100% offline neural voice';
+    voiceBtn.onclick = () => playVoiceText(text, voiceBtn);
+    actions.appendChild(voiceBtn);
+
+    if (allowRegen) {
+        const regenBtn = document.createElement('button');
+        regenBtn.className = 'msg-mini-btn';
+        regenBtn.textContent = '↻ Regen';
+        regenBtn.title = 'Regenerate response';
+        regenBtn.onclick = () => regenerateLastReply();
+        actions.appendChild(regenBtn);
+    }
+
+    if (messageId) {
+        const editBtn = document.createElement('button');
+        editBtn.className = 'msg-mini-btn';
+        editBtn.textContent = '✏️';
+        editBtn.title = 'Edit response';
+        editBtn.onclick = () => editChatMessage(messageId, text);
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'msg-mini-btn danger';
+        delBtn.textContent = '🗑';
+        delBtn.title = 'Delete message';
+        delBtn.onclick = () => deleteChatMessage(messageId);
+
+        actions.appendChild(editBtn);
+        actions.appendChild(delBtn);
+    }
 
     header.appendChild(authorSpan);
-    header.appendChild(voiceBtn);
+    header.appendChild(actions);
 
     const bodyDiv = document.createElement('div');
     bodyDiv.className = 'msg-text';
@@ -384,26 +480,34 @@ function renderAssistantMessage(text, imageUrl) {
 
     history.appendChild(div);
     history.scrollTop = history.scrollHeight;
+    return div;
 }
 
 async function sendMessage() {
     const input = document.getElementById('chatInput');
+    const sendBtn = document.getElementById('sendBtn');
     const text = input.value.trim();
     if (!text || !activeCard) return;
 
-    renderUserMessage(text);
+    const userBubble = renderUserMessage(text);
     input.value = '';
+    if (sendBtn) sendBtn.disabled = true;
 
     const history = document.getElementById('messageHistory');
-    const typingDiv = document.createElement('div');
-    typingDiv.className = 'msg-bubble assistant';
-    typingDiv.id = 'typingIndicator';
-    typingDiv.innerHTML = `<span class="msg-author">${escapeHtml(activeCard.name)}</span><div class="msg-text" style="color:#f472b6;"><em>is typing in rich detail...</em></div>`;
-    history.appendChild(typingDiv);
+    const streamDiv = document.createElement('div');
+    streamDiv.className = 'msg-bubble assistant';
+    streamDiv.innerHTML = `
+        <div class="msg-header"><span class="msg-author">${escapeHtml(activeCard.name)}</span><span style="font-size:11px; color:var(--text-muted);" class="stream-status">streaming…</span></div>
+        <div class="msg-text"><em style="color:#f472b6;">thinking privately on your hardware…</em></div>
+    `;
+    history.appendChild(streamDiv);
     history.scrollTop = history.scrollHeight;
 
+    const bodyEl = streamDiv.querySelector('.msg-text');
+    let streamedText = '';
+
     try {
-        const resp = await fetch('/api/chat/send', {
+        const resp = await fetch('/api/chat/stream', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -413,13 +517,126 @@ async function sendMessage() {
             })
         });
 
-        const data = await resp.json();
-        typingDiv.remove();
+        if (resp.status === 423) {
+            streamDiv.remove();
+            showVaultLockOverlay();
+            return;
+        }
 
-        renderAssistantMessage(data.reply, data.selfieUrl);
+        if (!resp.ok || !resp.body) {
+            throw new Error(`HTTP ${resp.status}`);
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let sseBuf = '';
+        let finalEvent = null;
+
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            sseBuf += decoder.decode(value, { stream: true });
+
+            const frames = sseBuf.split('\n\n');
+            sseBuf = frames.pop() || '';
+
+            for (const frame of frames) {
+                const line = frame.split('\n').find(l => l.startsWith('data:'));
+                if (!line) continue;
+                try {
+                    const evt = JSON.parse(line.slice(5).trim());
+                    if (evt.type === 'meta' && evt.userMessageId && userBubble) {
+                        userBubble.dataset.msgId = evt.userMessageId;
+                    } else if (evt.type === 'token' && evt.token) {
+                        streamedText += evt.token;
+                        bodyEl.innerHTML = formatNarrativeText(streamedText);
+                        history.scrollTop = history.scrollHeight;
+                    } else if (evt.type === 'done') {
+                        finalEvent = evt;
+                    }
+                } catch {}
+            }
+        }
+
+        streamDiv.remove();
+        const replyText = finalEvent?.reply || streamedText || "I'm right here with you.";
+        renderAssistantMessage(replyText, finalEvent?.selfieUrl || null, finalEvent?.messageId || null, true);
     } catch (e) {
-        typingDiv.remove();
-        alert('Network error: ' + e.message);
+        // Fallback to classic /api/chat/send
+        try {
+            const resp = await fetch('/api/chat/send', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    conversationId: `session_${activeCard.id}`,
+                    cardId: activeCard.id,
+                    message: text
+                })
+            });
+            if (resp.status === 423) {
+                streamDiv.remove();
+                showVaultLockOverlay();
+                return;
+            }
+            const data = await resp.json();
+            streamDiv.remove();
+            renderAssistantMessage(data.reply, data.selfieUrl, data.messageId, true);
+        } catch (err2) {
+            streamDiv.remove();
+            alert('Network error: ' + err2.message);
+        }
+    } finally {
+        if (sendBtn) sendBtn.disabled = false;
+    }
+}
+
+async function regenerateLastReply() {
+    if (!activeCard) return;
+    try {
+        const resp = await fetch('/api/chat/regenerate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                conversationId: `session_${activeCard.id}`,
+                cardId: activeCard.id
+            })
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        const data = await resp.json();
+        if (data.ok) {
+            await loadChatHistory();
+        } else {
+            alert(data.error || 'Could not regenerate response.');
+        }
+    } catch (e) {
+        alert('Regenerate error: ' + e.message);
+    }
+}
+
+async function deleteChatMessage(messageId) {
+    if (!confirm('Delete this message from your local history?')) return;
+    try {
+        const resp = await fetch(`/api/chat/message/${messageId}`, { method: 'DELETE' });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        await loadChatHistory();
+    } catch (e) {
+        alert('Delete error: ' + e.message);
+    }
+}
+
+async function editChatMessage(messageId, currentContent) {
+    const updated = prompt('Edit message:', currentContent);
+    if (updated === null || !updated.trim()) return;
+    try {
+        const resp = await fetch(`/api/chat/message/${messageId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content: updated.trim() })
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        await loadChatHistory();
+    } catch (e) {
+        alert('Edit error: ' + e.message);
     }
 }
 
@@ -428,10 +645,42 @@ function sendActionChip(chipText) {
     sendMessage();
 }
 
-function playVoiceText(rawText) {
+async function playVoiceText(rawText, btnEl = null) {
     const clean = rawText.replace(/\*.*?\*/g, '').replace(/\(.*?\)/g, '').replace(/<pause>/g, '').trim();
     if (!clean) return;
 
+    if (activeAudioEl) {
+        activeAudioEl.pause();
+        activeAudioEl = null;
+    }
+
+    const origLabel = btnEl ? btnEl.textContent : null;
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ Voice…'; }
+
+    try {
+        const resp = await fetch('/api/voice/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                text: clean,
+                voice: activeCard?.voiceModel || null,
+                cardId: activeCard?.id || null
+            })
+        });
+        if (resp.ok) {
+            const data = await resp.json();
+            if (data.ok && data.audioUrl) {
+                activeAudioEl = new Audio(data.audioUrl);
+                activeAudioEl.play();
+                if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLabel; }
+                return;
+            }
+        }
+    } catch {}
+
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLabel; }
+
+    // 100% offline browser fallback if no local TTS engine is running
     if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(clean);
@@ -751,17 +1000,227 @@ async function checkHealth() {
         const data = await resp.json();
         const box = document.getElementById('statusBox');
         if (box) {
+            const llmOk = data.llm?.healthy;
+            const diffOk = data.diffusion?.available;
+            const voiceOk = data.voice?.available;
             box.innerHTML = `
-                <p><strong>Status:</strong> ${data.status}</p>
-                <p><strong>App:</strong> ${data.app}</p>
-                <p><strong>AI Engine:</strong> <span style="color:#10b981;">${data.ai_status}</span></p>
-                <p><strong>Version:</strong> ${data.version}</p>
-                <p><strong>Timestamp:</strong> ${data.timestamp}</p>
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                    <div>
+                        <div style="font-size:16px; font-weight:800; color:#fff;">🏛️ ${escapeHtml(data.app || 'Project Sanctuary Server')}</div>
+                        <div style="font-size:12px; color:#34d399; font-weight:600;">🛡️ ${escapeHtml(data.privacy || '100%-local-zero-telemetry')} · v${escapeHtml(data.version || '2.0.0')}</div>
+                    </div>
+                    <span style="font-size:11px; color:var(--text-muted);">${escapeHtml(data.timestamp || '')}</span>
+                </div>
+                <div class="status-grid">
+                    <div class="status-tile">
+                        <div class="status-tile-label">LLM Runtime</div>
+                        <div class="status-tile-val" style="color:${llmOk ? '#34d399' : '#fbbf24'};">${llmOk ? '🟢 ' + escapeHtml(data.llm.engine) : '🟡 Standby'}</div>
+                        <div class="status-tile-sub">${escapeHtml(data.llm?.activeModel || data.llm?.endpoint || 'Start haven-cpp or load GGUF')}</div>
+                    </div>
+                    <div class="status-tile">
+                        <div class="status-tile-label">Diffusion / Selfies</div>
+                        <div class="status-tile-val" style="color:${diffOk ? '#34d399' : '#fbbf24'};">${diffOk ? '🟢 ' + escapeHtml(data.diffusion.engine) : '🟡 Standby'}</div>
+                        <div class="status-tile-sub">${escapeHtml(data.diffusion?.endpoint || 'haven-diff-server :1235')}</div>
+                    </div>
+                    <div class="status-tile">
+                        <div class="status-tile-label">Offline Voice TTS</div>
+                        <div class="status-tile-val" style="color:${voiceOk ? '#34d399' : '#94a3b8'};">🔇 Zero-Cloud · ${escapeHtml(data.voice?.engine || 'offline')}</div>
+                        <div class="status-tile-sub">100% local synthesis — no cloud API calls</div>
+                    </div>
+                    <div class="status-tile">
+                        <div class="status-tile-label">Privacy Vault</div>
+                        <div class="status-tile-val" style="color:${data.vault?.hasPin ? '#a78bfa' : '#94a3b8'};">${data.vault?.isLocked ? '🔒 Locked' : data.vault?.hasPin ? '🛡️ PIN Armed (Unlocked)' : '⚪ No PIN Set'}</div>
+                        <div class="status-tile-sub">PBKDF2-SHA256 salted PIN lock</div>
+                    </div>
+                </div>
             `;
+        }
+        if (data.vault) {
+            vaultState = data.vault;
+            updateVaultBadgeUi();
         }
     } catch (e) {
         console.error(e);
     }
+}
+
+// ── Privacy Vault PIN Lock ─────────────────────────────────────────────────
+function showVaultLockOverlay() {
+    const ov = document.getElementById('vaultLockOverlay');
+    if (ov) {
+        ov.style.display = 'flex';
+        setTimeout(() => document.getElementById('vaultUnlockPin')?.focus(), 50);
+    }
+}
+
+function hideVaultLockOverlay() {
+    const ov = document.getElementById('vaultLockOverlay');
+    if (ov) ov.style.display = 'none';
+}
+
+function updateVaultBadgeUi() {
+    const el = document.getElementById('vaultStatusBadge');
+    if (el) {
+        el.innerHTML = vaultState.hasPin
+            ? (vaultState.isLocked ? '🔒 <strong>Locked</strong>' : '🛡️ <strong>PIN Configured</strong> — click Lock Now anytime to lock private data.')
+            : '⚪ <strong>No PIN configured yet</strong> — enter a 4+ character PIN below to enable instant vault lock.';
+    }
+}
+
+async function checkVaultStatus() {
+    try {
+        const resp = await fetch('/api/vault/status');
+        const data = await resp.json();
+        vaultState = { hasPin: !!data.hasPin, isLocked: !!data.isLocked };
+        updateVaultBadgeUi();
+        if (vaultState.isLocked) {
+            showVaultLockOverlay();
+            return true;
+        }
+        hideVaultLockOverlay();
+        return false;
+    } catch {
+        return false;
+    }
+}
+
+async function saveVaultPin() {
+    const cur = document.getElementById('vaultPinCurrent')?.value || '';
+    const nw = document.getElementById('vaultPinNew')?.value || '';
+    if (nw.trim().length < 4) { alert('PIN must be at least 4 characters.'); return; }
+    const resp = await fetch('/api/vault/set-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: nw.trim(), currentPin: cur.trim() || null })
+    });
+    const data = await resp.json();
+    if (data.ok) {
+        document.getElementById('vaultPinCurrent').value = '';
+        document.getElementById('vaultPinNew').value = '';
+        await checkVaultStatus();
+        await checkHealth();
+        alert('🔐 Privacy Vault PIN saved!');
+    } else {
+        alert(data.error || 'Could not save PIN.');
+    }
+}
+
+async function quickLockVault() {
+    let pin = null;
+    if (!vaultState.hasPin) {
+        pin = prompt('Set a Privacy Vault PIN (at least 4 characters) to lock Sanctuary:');
+        if (!pin || pin.trim().length < 4) return;
+    }
+    const resp = await fetch('/api/vault/lock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin })
+    });
+    const data = await resp.json();
+    if (data.ok) {
+        vaultState = { hasPin: true, isLocked: true };
+        updateVaultBadgeUi();
+        showVaultLockOverlay();
+    } else {
+        alert(data.error || 'Failed to lock vault.');
+    }
+}
+
+async function unlockVaultUi() {
+    const input = document.getElementById('vaultUnlockPin');
+    const err = document.getElementById('vaultUnlockErr');
+    const pin = input?.value.trim() || '';
+    if (!pin) { if (err) err.textContent = 'Enter your Privacy PIN.'; return; }
+    if (err) err.textContent = '';
+
+    const resp = await fetch('/api/vault/unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin })
+    });
+    const data = await resp.json();
+    if (data.ok) {
+        if (input) input.value = '';
+        vaultState = { hasPin: !!data.hasPin, isLocked: false };
+        hideVaultLockOverlay();
+        updateVaultBadgeUi();
+        await loadCards();
+        await loadFantasyMatrix();
+        await checkHealth();
+    } else {
+        if (err) err.textContent = data.error || 'Incorrect PIN.';
+    }
+}
+
+async function clearVaultPin() {
+    const cur = document.getElementById('vaultPinCurrent')?.value.trim() || prompt('Enter your current PIN to remove Vault PIN protection:');
+    if (!cur) return;
+    const resp = await fetch('/api/vault/clear-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: cur })
+    });
+    const data = await resp.json();
+    if (data.ok) {
+        await checkVaultStatus();
+        await checkHealth();
+        alert('Privacy PIN removed.');
+    } else {
+        alert(data.error || 'Incorrect PIN.');
+    }
+}
+
+// ── Per-Companion Private Memory Vault ─────────────────────────────────────
+async function loadCompanionMemories() {
+    if (!activeCard) return;
+    const list = document.getElementById('companionMemoriesList');
+    if (!list) return;
+    try {
+        const resp = await fetch(`/api/memories/${encodeURIComponent(activeCard.id)}`);
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        const data = await resp.json();
+        const items = data.memories || [];
+        if (items.length === 0) {
+            list.innerHTML = '<p style="font-size:12px; color:var(--text-muted);">No saved memories for this companion yet. Add one above or mention preferences in chat!</p>';
+            return;
+        }
+        list.innerHTML = '';
+        items.forEach(m => {
+            const row = document.createElement('div');
+            row.className = 'memory-item';
+            row.innerHTML = `
+                <div style="flex:1; min-width:0;">
+                    <span style="font-size:10px; text-transform:uppercase; color:#c084fc; font-weight:700; margin-right:6px;">[${escapeHtml(m.category || 'fact')}]</span>
+                    <span style="color:#e2e8f0;">${escapeHtml(m.fact)}</span>
+                </div>
+                <button class="msg-mini-btn danger" onclick="deleteCompanionMemory(${m.id})">🗑</button>
+            `;
+            list.appendChild(row);
+        });
+    } catch (e) {
+        list.innerHTML = `<p style="font-size:12px; color:#f87171;">Failed to load memories: ${escapeHtml(e.message)}</p>`;
+    }
+}
+
+async function addCompanionMemory() {
+    if (!activeCard) return;
+    const input = document.getElementById('newMemoryInput');
+    const fact = input?.value.trim() || '';
+    if (!fact) return;
+    const resp = await fetch(`/api/memories/${encodeURIComponent(activeCard.id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fact, category: 'important' })
+    });
+    if (resp.status === 423) { showVaultLockOverlay(); return; }
+    if (input) input.value = '';
+    await loadCompanionMemories();
+}
+
+async function deleteCompanionMemory(id) {
+    const resp = await fetch(`/api/memories/${id}`, { method: 'DELETE' });
+    if (resp.status === 423) { showVaultLockOverlay(); return; }
+    await loadCompanionMemories();
 }
 
 let matrixData = null;
