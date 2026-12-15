@@ -5,6 +5,7 @@ let momentsSubTab = 'photos';
 let vaultState = { hasPin: false, isLocked: false };
 let activeAudioEl = null;
 let currentFilter = 'all';
+let rosterArchetypeFilter = 'all';
 let userProfileCache = null;
 
 // ── Toast & Universal Inline Modals (zero alert/confirm/prompt) ────────────
@@ -131,6 +132,16 @@ function closeLightbox() {
 }
 
 document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const layout = document.getElementById('appLayout');
+        if (layout?.classList.contains('roster-collapsed')) {
+            toggleRosterPane();
+        }
+        if (window.innerWidth <= 860) openMobileSidebar();
+        setTimeout(() => document.getElementById('sidebarCompanionSearch')?.focus(), 40);
+        return;
+    }
     if (e.key === 'Escape') {
         closeSanctuaryModal();
         closeLightbox();
@@ -138,7 +149,7 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
-// ── Mobile Sidebar & Quick Nav ─────────────────────────────────────────────
+// ── Dual-Rail Navigation, Collapsible Roster & Mobile Drawer ───────────────
 function openMobileSidebar() {
     document.getElementById('mainSidebar')?.classList.add('open');
     document.getElementById('sidebarOverlay')?.classList.add('show');
@@ -149,12 +160,63 @@ function closeMobileSidebar() {
     document.getElementById('sidebarOverlay')?.classList.remove('show');
 }
 
+function toggleRosterPane() {
+    const layout = document.getElementById('appLayout');
+    if (!layout) return;
+    const collapsed = layout.classList.toggle('roster-collapsed');
+    try { localStorage.setItem('sanctuary_roster_collapsed', collapsed ? '1' : '0'); } catch {}
+    const icon = document.getElementById('rosterToggleIcon');
+    if (icon) icon.textContent = collapsed ? '◨' : '◧';
+}
+
+function restoreRosterPreference() {
+    try {
+        if (localStorage.getItem('sanctuary_roster_collapsed') === '1' && window.innerWidth > 860) {
+            document.getElementById('appLayout')?.classList.add('roster-collapsed');
+            const icon = document.getElementById('rosterToggleIcon');
+            if (icon) icon.textContent = '◨';
+        }
+    } catch {}
+}
+
+function switchTab(tab) {
+    if (!tab) return;
+    closeMobileSidebar();
+    activeTab = tab;
+
+    document.querySelectorAll('.nav-item[data-tab]').forEach(el => {
+        el.classList.toggle('active', el.getAttribute('data-tab') === tab);
+    });
+    document.querySelectorAll('.tab-page').forEach(p => p.classList.remove('active'));
+    document.getElementById('tab-' + tab)?.classList.add('active');
+
+    if (tab === 'moments') loadMoments();
+    if (tab === 'partner') loadPartnerWorkspace();
+    if (tab === 'matrix' && !matrixData) loadFantasyMatrix();
+    if (tab === 'loras') loadInstalledLoras();
+    if (tab === 'settings') { checkHealth(); loadLocalLlmModels(); }
+}
+
+function openQuickCreate() {
+    switchTab('lounge');
+    setTimeout(() => document.getElementById('customFantasyInput')?.focus(), 80);
+}
+
+function setRosterFilter(key) {
+    rosterArchetypeFilter = key;
+    document.querySelectorAll('#rosterMiniFilters .mini-filter').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-rf') === key);
+    });
+    renderCompanionPills();
+}
+
 function openStatusTab() {
-    document.querySelector('[data-tab="settings"]')?.click();
+    switchTab('settings');
 }
 
 // ── Initialization ─────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
+    restoreRosterPreference();
     setupNavigation();
     setupAutoResizeTextarea();
     setupDropZone();
@@ -168,23 +230,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 function setupNavigation() {
-    document.querySelectorAll('.nav-item').forEach(btn => {
+    document.querySelectorAll('.nav-item[data-tab]').forEach(btn => {
         btn.addEventListener('click', () => {
-            closeMobileSidebar();
             const tab = btn.getAttribute('data-tab');
-            if (!tab) return;
-            document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
-            document.querySelectorAll('.tab-page').forEach(p => p.classList.remove('active'));
-            btn.classList.add('active');
-            activeTab = tab;
-            const page = document.getElementById('tab-' + activeTab);
-            if (page) page.classList.add('active');
-
-            if (activeTab === 'moments') loadMoments();
-            if (activeTab === 'partner') loadPartnerWorkspace();
-            if (activeTab === 'matrix' && !matrixData) loadFantasyMatrix();
-            if (activeTab === 'loras') loadInstalledLoras();
-            if (activeTab === 'settings') { checkHealth(); loadLocalLlmModels(); }
+            if (tab) switchTab(tab);
         });
     });
 
@@ -307,15 +356,18 @@ function renderCompanionPills() {
 
     if (countBadge) countBadge.textContent = String(cards.length);
 
-    const visible = query
-        ? cards.filter(c =>
-            (c.name || '').toLowerCase().includes(query) ||
+    const visible = cards.filter(c => {
+        if (rosterArchetypeFilter !== 'all' && getCompanionArchetype(c).key !== rosterArchetypeFilter) {
+            return false;
+        }
+        if (!query) return true;
+        return (c.name || '').toLowerCase().includes(query) ||
             (c.tagline || '').toLowerCase().includes(query) ||
-            (c.description || '').toLowerCase().includes(query))
-        : cards;
+            (c.description || '').toLowerCase().includes(query);
+    });
 
     if (visible.length === 0) {
-        container.innerHTML = '<div style="font-size:12px; color:var(--text-muted); padding:8px; text-align:center;">No matching companions.</div>';
+        container.innerHTML = '<div style="font-size:12px; color:var(--text-muted); padding:14px 8px; text-align:center;">No matching companions.</div>';
         return;
     }
 
@@ -335,8 +387,18 @@ function renderCompanionPills() {
             <div class="companion-pill-tag">${escapeHtml(c.tagline || 'Companion')}</div>
         `;
 
+        const infoBtn = document.createElement('button');
+        infoBtn.className = 'companion-pill-info';
+        infoBtn.textContent = 'ℹ';
+        infoBtn.title = `View ${c.name}'s profile`;
+        infoBtn.onclick = (e) => {
+            e.stopPropagation();
+            openCompanionBioModal(c);
+        };
+
         div.appendChild(av);
         div.appendChild(meta);
+        div.appendChild(infoBtn);
         div.onclick = () => selectCompanion(c);
         container.appendChild(div);
     });
@@ -1633,6 +1695,23 @@ async function checkHealth() {
         if (data.vault) {
             vaultState = data.vault;
             updateVaultBadgeUi();
+        }
+
+        // Update live Sovereign Rail & Roster Footer telemetry
+        const llmHealthy = !!data.llm?.healthy;
+        const railDot = document.getElementById('railHealthDot');
+        const rosterPulse = document.getElementById('rosterEnginePulse');
+        const engineName = document.getElementById('rosterEngineName');
+        const hmbSub = document.getElementById('rosterHmbSummary');
+        railDot?.classList.toggle('healthy', llmHealthy);
+        rosterPulse?.classList.toggle('healthy', llmHealthy);
+        if (engineName) {
+            engineName.textContent = llmHealthy
+                ? `${data.llm.engine}${data.llm.activeModel ? ' · ' + data.llm.activeModel : ''}`
+                : 'Local LLM Standby';
+        }
+        if (hmbSub && data.hmb) {
+            hmbSub.textContent = `HMB64 · ${data.hmb.totalRecords} rec · ${(data.hmb.binaryBytes / 1024).toFixed(1)} KB`;
         }
     } catch (e) {
         console.error(e);

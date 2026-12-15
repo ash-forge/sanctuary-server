@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>Project Sanctuary v2.0 — Sovereign Companion Platform</title>
+    <title>Sanctuary — Sovereign Companion Platform</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏛️</text></svg>">
     <link rel="stylesheet" href="style.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -42,57 +42,107 @@
 
     <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeMobileSidebar()"></div>
 
-    <div class="app-layout">
-        <!-- Sidebar Navigation -->
-        <aside class="sidebar" id="mainSidebar">
-            <div class="brand">
-                <div class="brand-icon">🏛️</div>
-                <div class="brand-text">
-                    <h1>Sanctuary</h1>
-                    <span class="badge">v2.0 Sovereign Offline</span>
-                </div>
+    <div class="app-layout" id="appLayout">
+        <!-- 1. Slim Sovereign Icon Rail (Desktop) -->
+        <nav class="icon-rail" aria-label="Primary navigation">
+            <button class="rail-brand" onclick="switchTab('chat')" data-tip="Sanctuary v2.0 — Home" aria-label="Sanctuary Home">🏛️</button>
+
+            <div class="rail-group">
+                <button class="rail-btn nav-item active" data-tab="chat" data-tip="Private Chat" aria-label="Private Chat">
+                    <span class="rail-icon">💬</span>
+                </button>
+                <button class="rail-btn nav-item" data-tab="lounge" data-tip="Explore Lounge" aria-label="Explore Lounge">
+                    <span class="rail-icon">✨</span>
+                </button>
+                <button class="rail-btn nav-item" data-tab="matrix" data-tip="Fantasy Matrix" aria-label="Fantasy Matrix">
+                    <span class="rail-icon">🎭</span>
+                </button>
+                <button class="rail-btn nav-item" data-tab="moments" data-tip="Moments & Diary" aria-label="Moments and Diary">
+                    <span class="rail-icon">📸</span>
+                </button>
+                <button class="rail-btn nav-item" data-tab="partner" data-tip="Partner & Wardrobe" aria-label="Partner and Wardrobe">
+                    <span class="rail-icon">💖</span>
+                </button>
             </div>
 
-            <nav class="nav-menu">
-                <button class="nav-item active" data-tab="chat">
-                    <span class="nav-icon">💬</span> Private Chat
+            <div class="rail-divider"></div>
+
+            <div class="rail-group">
+                <button class="rail-btn nav-item" data-tab="loras" data-tip="LoRA & SD Studio" aria-label="LoRA and SD Studio">
+                    <span class="rail-icon">🎨</span>
                 </button>
-                <button class="nav-item" data-tab="lounge">
-                    <span class="nav-icon">✨</span> Explore Lounge
+                <button class="rail-btn nav-item" data-tab="cards" data-tip="Tavern Importer" aria-label="Tavern Importer">
+                    <span class="rail-icon">🎴</span>
                 </button>
-                <button class="nav-item" data-tab="matrix">
-                    <span class="nav-icon">🎭</span> Fantasy Matrix
-                </button>
-                <button class="nav-item" data-tab="moments">
-                    <span class="nav-icon">📸</span> Moments &amp; Diary
-                </button>
-                <button class="nav-item" data-tab="partner">
-                    <span class="nav-icon">💖</span> Partner &amp; Wardrobe
-                </button>
-                <button class="nav-item" data-tab="loras">
-                    <span class="nav-icon">🎨</span> LoRA &amp; SD Studio
-                </button>
-                <button class="nav-item" data-tab="cards">
-                    <span class="nav-icon">🎴</span> Tavern Importer
-                </button>
-                <a href="/database.html" class="nav-item">
-                    <span class="nav-icon">🧠</span> HMB Vault Studio <span class="nav-item-ext">↗</span>
+                <a href="/database.html" class="rail-btn" data-tip="64-Bit HMB Vault Studio ↗" aria-label="HMB Vault Studio">
+                    <span class="rail-icon">🧠</span>
                 </a>
-                <button class="nav-item" data-tab="settings">
-                    <span class="nav-icon">⚙️</span> System Status
+                <button class="rail-btn nav-item" data-tab="settings" data-tip="System Status & Vault" aria-label="System Status">
+                    <span class="rail-icon">⚙️</span>
+                    <span class="rail-health-dot" id="railHealthDot"></span>
                 </button>
-            </nav>
-
-            <div class="companion-selector">
-                <div class="companion-selector-head">
-                    <h3>Companions</h3>
-                    <span class="pill-count" id="companionCountBadge">0</span>
-                </div>
-                <input type="text" id="sidebarCompanionSearch" class="sidebar-search" placeholder="Filter companions..." oninput="renderCompanionPills()" />
-                <div id="companionPillsList">
-                    <!-- Populated by JS -->
-                </div>
             </div>
+
+            <div class="rail-spacer"></div>
+
+            <button class="rail-btn rail-toggle" id="rosterToggleBtn" onclick="toggleRosterPane()" data-tip="Toggle Companions Panel" aria-label="Toggle Companions Panel">
+                <span class="rail-icon" id="rosterToggleIcon">◧</span>
+            </button>
+        </nav>
+
+        <!-- 2. Dedicated Full-Height Companions Roster (Desktop Panel & Mobile Slide Drawer) -->
+        <aside class="roster-pane" id="mainSidebar">
+            <div class="roster-header">
+                <div class="roster-brand-row">
+                    <div class="roster-title-group">
+                        <h1>Sanctuary</h1>
+                        <span class="pill-count" id="companionCountBadge">0</span>
+                    </div>
+                    <div class="roster-header-actions">
+                        <button class="roster-icon-btn" onclick="openQuickCreate()" title="Create or Import Companion">＋</button>
+                        <button class="roster-icon-btn mobile-only-btn" onclick="closeMobileSidebar()" aria-label="Close drawer">✕</button>
+                    </div>
+                </div>
+                <span class="roster-subtitle">v2.0 Sovereign Offline · 64-Bit HMB</span>
+            </div>
+
+            <!-- Mobile-only Quick Studio Links inside slide drawer -->
+            <div class="mobile-drawer-tools">
+                <button class="drawer-tool-btn nav-item" data-tab="matrix">🎭 Matrix</button>
+                <button class="drawer-tool-btn nav-item" data-tab="loras">🎨 LoRAs</button>
+                <button class="drawer-tool-btn nav-item" data-tab="cards">🎴 Importer</button>
+                <a href="/database.html" class="drawer-tool-btn">🧠 HMB Vault ↗</a>
+            </div>
+
+            <!-- Search + Quick Archetype Filter Strip -->
+            <div class="roster-search-wrap">
+                <span class="roster-search-icon">🔍</span>
+                <input type="text" id="sidebarCompanionSearch" class="sidebar-search" placeholder="Find companion... (Ctrl+K)" oninput="renderCompanionPills()" />
+            </div>
+
+            <div class="roster-mini-filters" id="rosterMiniFilters">
+                <button class="mini-filter active" data-rf="all" onclick="setRosterFilter('all')">All</button>
+                <button class="mini-filter" data-rf="human" onclick="setRosterFilter('human')">💖</button>
+                <button class="mini-filter" data-rf="kemono" onclick="setRosterFilter('kemono')">🦊</button>
+                <button class="mini-filter" data-rf="demon" onclick="setRosterFilter('demon')">🧛‍♀️</button>
+                <button class="mini-filter" data-rf="dragon" onclick="setRosterFilter('dragon')">🐉</button>
+                <button class="mini-filter" data-rf="mythic" onclick="setRosterFilter('mythic')">🧝‍♀️</button>
+                <button class="mini-filter" data-rf="scifi" onclick="setRosterFilter('scifi')">👽</button>
+            </div>
+
+            <div id="companionPillsList" class="roster-list">
+                <!-- Populated by JS -->
+            </div>
+
+            <!-- Live Sovereign Engine Footer -->
+            <button class="roster-footer" onclick="openStatusTab()" title="Open Sovereign System Status">
+                <span class="status-pulse" id="rosterEnginePulse"></span>
+                <div class="roster-footer-meta">
+                    <div class="roster-footer-engine" id="rosterEngineName">Connecting local engine…</div>
+                    <div class="roster-footer-sub" id="rosterHmbSummary">64-Bit HAVENMEM · Zero Cloud</div>
+                </div>
+                <span class="roster-footer-arrow">›</span>
+            </button>
         </aside>
 
         <!-- Main Content Area -->
@@ -504,6 +554,30 @@
                     </div>
                 </div>
             </section>
+
+            <!-- Mobile Bottom Navigation Bar -->
+            <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
+                <button class="mbn-item nav-item active" data-tab="chat">
+                    <span class="mbn-icon">💬</span>
+                    <span>Chat</span>
+                </button>
+                <button class="mbn-item nav-item" data-tab="lounge">
+                    <span class="mbn-icon">✨</span>
+                    <span>Lounge</span>
+                </button>
+                <button class="mbn-item nav-item" data-tab="moments">
+                    <span class="mbn-icon">📸</span>
+                    <span>Moments</span>
+                </button>
+                <button class="mbn-item nav-item" data-tab="partner">
+                    <span class="mbn-icon">💖</span>
+                    <span>Partner</span>
+                </button>
+                <button class="mbn-item nav-item" data-tab="settings">
+                    <span class="mbn-icon">⚙️</span>
+                    <span>Status</span>
+                </button>
+            </nav>
         </main>
     </div>
 
