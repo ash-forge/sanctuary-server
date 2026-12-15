@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using SanctuaryServer.AI;
@@ -9,6 +13,30 @@ namespace SanctuaryServer.Controllers;
 public record RequestSelfieDto(string CardId, string Outfit, string Setting);
 public record SendGiftDto(string CardId, string GiftName);
 public record SetMoodDto(string CardId, string Mood);
+public record SaveRoleplayConfigDto(
+    string CardId,
+    string Mode,
+    string? AuthorsNote,
+    int AuthorsNoteDepth = 2,
+    string? Location = null,
+    string? TimeOfDay = "Auto",
+    string? Activity = null,
+    int ContextBudgetTokens = 3500,
+    bool AutoSummarize = true,
+    string? RelationshipStageOverride = null);
+
+public record SaveLorebookDto(
+    string? Id,
+    string CardId,
+    string Title,
+    List<string> Keywords,
+    string Content,
+    List<string>? SecondaryKeywords = null,
+    int Priority = 100,
+    bool Constant = false,
+    bool Recursive = true,
+    int ScanDepth = 4,
+    bool Enabled = true);
 
 [ApiController]
 [Route("api/partner")]
@@ -16,11 +44,13 @@ public class PartnerController : ControllerBase
 {
     private readonly SdImageGenerator _sd;
     private readonly Database _db;
+    private readonly LocalInferenceEngine _ai;
 
-    public PartnerController(SdImageGenerator sd, Database db)
+    public PartnerController(SdImageGenerator sd, Database db, LocalInferenceEngine ai)
     {
         _sd = sd;
         _db = db;
+        _ai = ai;
     }
 
     [HttpGet("status/{cardId}")]
@@ -29,27 +59,150 @@ public class PartnerController : ControllerBase
         var activeMood = await _db.GetSetting($"mood_{cardId}") ?? "CozyCaring";
         var userProfile = await _db.GetUserProfile();
         var card = await _db.GetCard(cardId) ?? new CharacterCard { Id = cardId, Name = "Riley Jensen" };
-        var progress = RelationshipEngine.GetImmediateIntimacy();
+        var rpConfig = await _db.GetRoleplayConfig(cardId, card);
+        var xp = await _db.GetRelationshipXp(cardId);
+        var progress = RelationshipEngine.ResolveProgress(rpConfig.Mode, xp, rpConfig.RelationshipStageOverride);
+        var affect = await _db.GetAffectState(cardId);
+        var chronicle = await _db.GetChapterChronicle(cardId);
 
         var rel = new RelationshipState
         {
             CardId = cardId,
-            Stage = "Devoted Partner (100% Immediate Intimacy & Passion)",
+            Stage = $"{progress.Status} · {progress.Intimacy}",
             UserNickname = userProfile.UserNickname,
             PartnerNickname = card.Name,
             ActiveMood = activeMood
         };
 
-        var activity = PartnerGreetingEngine.GetCurrentActivity();
+        var activity = !string.IsNullOrWhiteSpace(rpConfig.Activity)
+            ? rpConfig.Activity
+            : PartnerGreetingEngine.GetCurrentActivity();
         var greeting = PartnerGreetingEngine.GenerateGreeting(card.Name, userProfile.UserNickname);
 
         return Ok(new
         {
             relationship = rel,
-            progress = progress,
+            progress,
+            rpConfig,
+            affect,
+            chronicle,
             currentActivity = activity,
-            greeting = greeting
+            greeting
         });
+    }
+
+    [HttpGet("rp-state/{cardId}")]
+    public async Task<IActionResult> GetRoleplayState(string cardId)
+    {
+        var card = await _db.GetCard(cardId);
+        var config = await _db.GetRoleplayConfig(cardId, card);
+        var affect = await _db.GetAffectState(cardId);
+        var xp = await _db.GetRelationshipXp(cardId);
+        var progress = RelationshipEngine.ResolveProgress(config.Mode, xp, config.RelationshipStageOverride);
+        var chronicle = await _db.GetChapterChronicle(cardId);
+        var lorebooks = await _db.GetLorebooks(cardId);
+
+        return Ok(new
+        {
+            ok = true,
+            config,
+            affect,
+            progress,
+            chronicle,
+            lorebooks
+        });
+    }
+
+    [HttpPost("rp-config")]
+    public async Task<IActionResult> SaveRoleplayConfig([FromBody] SaveRoleplayConfigDto dto)
+    {
+        var cardId = string.IsNullOrWhiteSpace(dto.CardId) ? "default_card" : dto.CardId.Trim();
+        var cfg = new RoleplayConfig
+        {
+            CardId = cardId,
+            Mode = RoleplayModes.Normalize(dto.Mode),
+            AuthorsNote = (dto.AuthorsNote ?? "").Trim(),
+            AuthorsNoteDepth = Math.Clamp(dto.AuthorsNoteDepth, 0, 8),
+            Location = (dto.Location ?? "").Trim(),
+            TimeOfDay = string.IsNullOrWhiteSpace(dto.TimeOfDay) ? "Auto" : dto.TimeOfDay.Trim(),
+            Activity = (dto.Activity ?? "").Trim(),
+            ContextBudgetTokens = Math.Clamp(dto.ContextBudgetTokens <= 0 ? 3500 : dto.ContextBudgetTokens, 1024, 24576),
+            AutoSummarize = dto.AutoSummarize,
+            RelationshipStageOverride = string.IsNullOrWhiteSpace(dto.RelationshipStageOverride) ? null : dto.RelationshipStageOverride.Trim()
+        };
+
+        await _db.SaveRoleplayConfig(cfg);
+        var xp = await _db.GetRelationshipXp(cardId);
+        var progress = RelationshipEngine.ResolveProgress(cfg.Mode, xp, cfg.RelationshipStageOverride);
+
+        return Ok(new
+        {
+            ok = true,
+            config = cfg,
+            progress,
+            message = $"Saved {cfg.Mode} roleplay configuration."
+        });
+    }
+
+    [HttpPost("summarize/{cardId}")]
+    public async Task<IActionResult> SummarizeChapter(string cardId, CancellationToken ct)
+    {
+        var cid = string.IsNullOrWhiteSpace(cardId) ? "default_card" : cardId.Trim();
+        var convId = $"session_{cid}";
+        var card = await _db.GetCard(cid) ?? new CharacterCard { Id = cid, Name = "Companion" };
+        var profile = await _db.GetUserProfile();
+        var msgs = await _db.GetChatMessages(convId, 100);
+
+        if (msgs.Count == 0)
+            return Ok(new { ok = true, chronicle = await _db.GetChapterChronicle(cid), message = "No chat turns yet to summarize." });
+
+        var effUser = string.IsNullOrWhiteSpace(profile.UserName) ? "User" : profile.UserName;
+        var chronicle = await StoryContinuityEngine.SummarizeSpanAsync(_db, _ai, cid, card.Name, effUser, msgs, allowLlm: true, ct);
+        return Ok(new
+        {
+            ok = true,
+            chronicle,
+            message = $"Chapter {chronicle.ChapterCount} distilled and anchored into 64-bit .hmb!"
+        });
+    }
+
+    [HttpGet("lorebook/{cardId}")]
+    public async Task<IActionResult> ListLorebook(string cardId)
+    {
+        var entries = await _db.GetLorebooks(cardId);
+        return Ok(new { ok = true, count = entries.Count, entries });
+    }
+
+    [HttpPost("lorebook")]
+    public async Task<IActionResult> SaveLorebook([FromBody] SaveLorebookDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Content))
+            return BadRequest(new { ok = false, error = "Lore content is required." });
+
+        var entry = new LorebookEntry
+        {
+            Id = string.IsNullOrWhiteSpace(dto.Id) ? $"lore_{Guid.NewGuid().ToString("N")[..8]}" : dto.Id.Trim(),
+            CardId = string.IsNullOrWhiteSpace(dto.CardId) ? "*" : dto.CardId.Trim(),
+            Title = (dto.Title ?? "").Trim(),
+            Keywords = (dto.Keywords ?? new List<string>()).Where(k => !string.IsNullOrWhiteSpace(k)).Select(k => k.Trim()).ToList(),
+            SecondaryKeywords = (dto.SecondaryKeywords ?? new List<string>()).Where(k => !string.IsNullOrWhiteSpace(k)).Select(k => k.Trim()).ToList(),
+            Content = dto.Content.Trim(),
+            Priority = dto.Priority,
+            Constant = dto.Constant,
+            Recursive = dto.Recursive,
+            ScanDepth = Math.Clamp(dto.ScanDepth <= 0 ? 4 : dto.ScanDepth, 1, 16),
+            Enabled = dto.Enabled
+        };
+
+        await _db.SaveLorebook(entry);
+        return Ok(new { ok = true, entry });
+    }
+
+    [HttpDelete("lorebook/{id}")]
+    public async Task<IActionResult> DeleteLorebook(string id)
+    {
+        var removed = await _db.DeleteLorebook(id);
+        return removed ? Ok(new { ok = true }) : NotFound(new { ok = false, error = "Lorebook entry not found." });
     }
 
     [HttpPost("mood")]
@@ -83,9 +236,11 @@ public class PartnerController : ControllerBase
     {
         var cardId = string.IsNullOrWhiteSpace(dto.CardId) ? "default_card" : dto.CardId;
         var card = await _db.GetCard(cardId) ?? new CharacterCard { Id = cardId, Name = "Riley Jensen" };
+        var rpCfg = await _db.GetRoleplayConfig(cardId, card);
         var savedWardrobe = await _db.GetSetting($"outfit_{cardId}") ?? await _db.GetSetting($"wardrobe_{cardId}");
         var outfit = string.IsNullOrWhiteSpace(dto.Outfit) ? (savedWardrobe ?? "cozy comfortable clothes") : dto.Outfit;
-        var rawSetting = string.IsNullOrWhiteSpace(dto.Setting) ? "cozy bedroom" : dto.Setting;
+        var fallbackSetting = !string.IsNullOrWhiteSpace(rpCfg.Location) ? rpCfg.Location : "cozy bedroom";
+        var rawSetting = string.IsNullOrWhiteSpace(dto.Setting) ? fallbackSetting : dto.Setting;
         var setting = System.Text.RegularExpressions.Regex.Replace(rawSetting, @"[^\u0020-\u007E]", "").Trim();
         if (string.IsNullOrWhiteSpace(setting)) setting = "cozy bedroom";
 
@@ -113,7 +268,7 @@ public class PartnerController : ControllerBase
         }
 
         // Save to Chat History before Gallery so live cross-device polls stay 100% synced with zero race window
-        var replyText = "Here's a selfie for you babe! ❤️";
+        var replyText = "Here's a selfie for you! ❤️";
         var convId = $"session_{cardId}";
         var existingMsgs = await _db.GetMessages(convId, 1);
         if (existingMsgs.Count == 0 && !string.IsNullOrWhiteSpace(card.FirstMsg))
@@ -151,7 +306,7 @@ public class PartnerController : ControllerBase
         var card = await _db.GetCard(cardId) ?? new CharacterCard { Id = cardId, Name = "Riley Jensen" };
         var gift = string.IsNullOrWhiteSpace(dto.GiftName) ? "Flowers" : dto.GiftName;
         var convId = $"session_{cardId}";
-        var reply = $"Aww, thank you so much for the {gift}! You're the best, babe. ❤️";
+        var reply = $"Aww, thank you so much for the {gift}! You're the best. ❤️";
 
         var existingMsgs = await _db.GetMessages(convId, 1);
         if (existingMsgs.Count == 0 && !string.IsNullOrWhiteSpace(card.FirstMsg))
@@ -176,22 +331,22 @@ public class PartnerController : ControllerBase
         var cardId = string.IsNullOrWhiteSpace(dto.CardId) ? "default_card" : dto.CardId;
         await _db.AddRelationshipXp(cardId, 10);
         var userProfile = await _db.GetUserProfile();
-        var name = !string.IsNullOrEmpty(userProfile.UserNickname) ? userProfile.UserNickname : "babe";
-        
+        var name = !string.IsNullOrEmpty(userProfile.UserNickname) ? userProfile.UserNickname : "you";
+
         var touchReplies = new[]
         {
             $"*giggles* You always know how to make me blush, {name}! ❤️",
             $"*leans in softly* I love when you hold my hand...",
-            $"*smiles warmly* Hey handsome, what's on your mind? ✨",
+            $"*smiles warmly* Hey, what's on your mind? ✨",
             $"*blushes* Mm, your hands are always so warm, {name}.",
             $"*wraps arms around you* Just staying close to you makes my day."
         };
 
-        var reply = touchReplies[System.Random.Shared.Next(touchReplies.Length)];
+        var reply = touchReplies[Random.Shared.Next(touchReplies.Length)];
         return Ok(new
         {
             ok = true,
-            reply = reply,
+            reply,
             blush = true
         });
     }

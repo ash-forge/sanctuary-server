@@ -1210,10 +1210,208 @@ async function loadPartnerWorkspace() {
 
     await Promise.all([
         loadPartnerStatus(),
+        loadRoleplayState(),
+        loadSovereignVoices(),
         loadPartnerWardrobe(),
         loadCompanionMemories(),
         loadUserProfile()
     ]);
+}
+
+async function loadSovereignVoices() {
+    const voiceSel = document.getElementById('partnerVoiceSelect');
+    if (!voiceSel) return;
+    try {
+        const resp = await fetch('/api/voice/voices');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const voices = data.voices || [];
+        if (voices.length === 0) return;
+
+        const targetVal = activeCard?.voiceModel || voiceSel.value;
+        voiceSel.innerHTML = '';
+        for (const v of voices) {
+            const opt = document.createElement('option');
+            opt.value = v.id;
+            opt.textContent = v.engine && v.engine !== 'studio-default'
+                ? `${v.name} [${v.engine}]`
+                : v.name;
+            voiceSel.appendChild(opt);
+        }
+        if (targetVal) {
+            if (!voices.some(v => v.id === targetVal)) {
+                const customOpt = document.createElement('option');
+                customOpt.value = targetVal;
+                customOpt.textContent = `${targetVal} [custom]`;
+                voiceSel.insertBefore(customOpt, voiceSel.firstChild);
+            }
+            voiceSel.value = targetVal;
+        }
+    } catch {}
+}
+
+async function loadRoleplayState() {
+    if (!activeCard) return;
+    try {
+        const resp = await fetch(`/api/partner/rp-state/${encodeURIComponent(activeCard.id)}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const cfg = data.config || {};
+        const affect = data.affect || {};
+        const chron = data.chronicle || {};
+
+        const modeSel = document.getElementById('rpModeSelect');
+        const budgetSel = document.getElementById('rpContextBudget');
+        const locIn = document.getElementById('rpLocationInput');
+        const actIn = document.getElementById('rpActivityInput');
+        const noteIn = document.getElementById('rpAuthorsNoteInput');
+        const depthSel = document.getElementById('rpNoteDepth');
+        const autoSum = document.getElementById('rpAutoSummarize');
+        const affectBadge = document.getElementById('rpAffectBadge');
+        const chapCount = document.getElementById('rpChapterCount');
+        const chronPrev = document.getElementById('rpChroniclePreview');
+
+        if (modeSel && cfg.mode) modeSel.value = cfg.mode;
+        if (budgetSel && cfg.contextBudgetTokens) budgetSel.value = String(cfg.contextBudgetTokens);
+        if (locIn) locIn.value = cfg.location || '';
+        if (actIn) actIn.value = cfg.activity || '';
+        if (noteIn) noteIn.value = cfg.authorsNote || '';
+        if (depthSel && cfg.authorsNoteDepth != null) depthSel.value = String(cfg.authorsNoteDepth);
+        if (autoSum) autoSum.checked = cfg.autoSummarize !== false;
+
+        if (affectBadge && affect.primaryMood) {
+            const v = typeof affect.valence === 'number' ? affect.valence.toFixed(2) : '0.00';
+            const a = typeof affect.arousal === 'number' ? affect.arousal.toFixed(2) : '0.40';
+            affectBadge.textContent = `✨ ${affect.primaryMood} (V:${v} A:${a})`;
+        }
+        if (chapCount) {
+            const c = chron.chapterCount || 0;
+            chapCount.textContent = `(${c} chapter${c === 1 ? '' : 's'})`;
+        }
+        if (chronPrev) {
+            chronPrev.textContent = chron.rollingSummary
+                ? chron.rollingSummary
+                : 'No chapter summaries distilled yet. As long chats overflow your context window, Sanctuary automatically distills past chapters into your 64-bit .hmb vault.';
+        }
+
+        renderLorebookList(data.lorebooks || []);
+    } catch {}
+}
+
+async function saveRoleplayConfig() {
+    if (!activeCard) return;
+    const payload = {
+        cardId: activeCard.id,
+        mode: document.getElementById('rpModeSelect')?.value || 'FantasyRpg',
+        contextBudgetTokens: parseInt(document.getElementById('rpContextBudget')?.value || '3500', 10),
+        location: document.getElementById('rpLocationInput')?.value.trim() || '',
+        activity: document.getElementById('rpActivityInput')?.value.trim() || '',
+        authorsNote: document.getElementById('rpAuthorsNoteInput')?.value.trim() || '',
+        authorsNoteDepth: parseInt(document.getElementById('rpNoteDepth')?.value || '2', 10),
+        autoSummarize: !!document.getElementById('rpAutoSummarize')?.checked
+    };
+    try {
+        const resp = await fetch('/api/partner/rp-config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+            showToast(data.message || 'RP configuration saved!', 'success');
+            await loadPartnerStatus();
+            await loadRoleplayState();
+        } else {
+            showToast(data.error || 'Failed to save RP configuration.', 'error');
+        }
+    } catch (e) {
+        showToast('RP config error: ' + e.message, 'error');
+    }
+}
+
+async function summarizeCurrentChapter() {
+    if (!activeCard) return;
+    const btn = document.getElementById('btnSummarizeChapter');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Distilling…'; }
+    try {
+        const resp = await fetch(`/api/partner/summarize/${encodeURIComponent(activeCard.id)}`, { method: 'POST' });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+            showToast(data.message || 'Chapter distilled into 64-bit .hmb!', 'success');
+            await loadRoleplayState();
+            await loadCompanionMemories();
+        } else {
+            showToast(data.error || 'Summary failed.', 'error');
+        }
+    } catch (e) {
+        showToast('Summarize error: ' + e.message, 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '📜 Summarize Chapter Now'; }
+    }
+}
+
+function renderLorebookList(entries) {
+    const list = document.getElementById('lorebookList');
+    const badge = document.getElementById('lorebookCountBadge');
+    if (badge) badge.textContent = `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}`;
+    if (!list) return;
+    if (!entries.length) {
+        list.innerHTML = '<p style="font-size: 12px; color: var(--text-muted);">No world lore entries yet. Add factions, locations, magic rules, or secrets above.</p>';
+        return;
+    }
+    list.innerHTML = entries.map(e => {
+        const kws = (e.keywords || []).join(', ');
+        const tag = e.constant ? '📌 Always Active' : `🔑 ${escapeHtml(kws || 'none')}`;
+        return `<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; padding:8px 10px; border-radius:8px; background:rgba(15,23,42,0.5); border:1px solid var(--border);">
+            <div style="min-width:0; flex:1;">
+                <div style="font-size:12.5px; font-weight:700; color:#e2e8f0;">${escapeHtml(e.title || 'World Lore')} <span style="font-size:11px; color:#a78bfa; font-weight:500;">· ${tag}</span></div>
+                <div style="font-size:12px; color:var(--text-soft); margin-top:2px;">${escapeHtml(e.content)}</div>
+            </div>
+            <button class="btn btn-outline" style="padding:3px 8px; font-size:11px;" onclick="deleteLorebookEntry('${escapeAttr(e.id)}')">✕</button>
+        </div>`;
+    }).join('');
+}
+
+async function addLorebookEntry() {
+    if (!activeCard) return;
+    const title = document.getElementById('loreTitleInput')?.value.trim() || '';
+    const kwRaw = document.getElementById('loreKeywordsInput')?.value.trim() || '';
+    const content = document.getElementById('loreContentInput')?.value.trim() || '';
+    const constant = !!document.getElementById('loreConstantCheck')?.checked;
+    if (!content) { showToast('Enter lore content first.', 'info'); return; }
+    const keywords = kwRaw.split(',').map(s => s.trim()).filter(Boolean);
+    try {
+        const resp = await fetch('/api/partner/lorebook', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cardId: activeCard.id, title, keywords, content, constant, recursive: true, scanDepth: 4 })
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+            document.getElementById('loreTitleInput').value = '';
+            document.getElementById('loreKeywordsInput').value = '';
+            document.getElementById('loreContentInput').value = '';
+            document.getElementById('loreConstantCheck').checked = false;
+            showToast('World lore entry saved to 64-bit .hmb!', 'success');
+            await loadRoleplayState();
+        }
+    } catch (e) {
+        showToast('Lorebook error: ' + e.message, 'error');
+    }
+}
+
+async function deleteLorebookEntry(id) {
+    try {
+        const resp = await fetch(`/api/partner/lorebook/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        await loadRoleplayState();
+        showToast('Lore entry removed.', 'info');
+    } catch (e) {
+        showToast('Delete lore error: ' + e.message, 'error');
+    }
 }
 
 async function loadPartnerStatus() {

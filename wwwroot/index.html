@@ -324,6 +324,78 @@
                         </div>
                     </div>
 
+                    <!-- Fantasy RP Mode, Live Scene, Affect & Depth Author's Note -->
+                    <div class="panel-card accent-purple">
+                        <div class="panel-title">
+                            <span>⚔️ Fantasy RP Brain, Scene &amp; Author's Note</span>
+                            <span id="rpAffectBadge" class="source-pill">✨ Attentive</span>
+                        </div>
+                        <p class="panel-sub">Choose how Sanctuary frames this character's story — no hardcoded living-room overrides when running Fantasy RPG or Card-Pure.</p>
+
+                        <div class="field-grid-2" style="margin-bottom: 10px;">
+                            <div class="field-group">
+                                <label>Roleplay Mode</label>
+                                <select id="rpModeSelect" class="field-select">
+                                    <option value="FantasyRpg">⚔️ Fantasy RPG &amp; Adventure</option>
+                                    <option value="SlowBurn">🕯️ Slow-Burn Romance</option>
+                                    <option value="DevotedPartner">❤️ Devoted Partner</option>
+                                    <option value="SliceOfLife">☕ Slice of Life &amp; Cozy</option>
+                                    <option value="CardPure">🎴 Card-Pure (Raw Unfiltered)</option>
+                                </select>
+                            </div>
+                            <div class="field-group">
+                                <label>Context Token Budget</label>
+                                <select id="rpContextBudget" class="field-select">
+                                    <option value="2048">2,048 tokens (Fast / 4B)</option>
+                                    <option value="3500" selected>3,500 tokens (Balanced)</option>
+                                    <option value="6144">6,144 tokens (Deep Campaign)</option>
+                                    <option value="8192">8,192 tokens (Long Novel)</option>
+                                    <option value="12288">12,288 tokens (Epic Saga)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="field-grid-2" style="margin-bottom: 10px;">
+                            <div class="field-group">
+                                <label>Current Scene Location</label>
+                                <input type="text" id="rpLocationInput" class="field-input" placeholder="Leave blank to inherit from card scenario (e.g. Moonspire Tavern)" />
+                            </div>
+                            <div class="field-group">
+                                <label>Current Activity &amp; Atmosphere</label>
+                                <input type="text" id="rpActivityInput" class="field-input" placeholder="e.g. Decoding an ancient ward during a midnight storm" />
+                            </div>
+                        </div>
+
+                        <div class="field-group" style="margin-bottom: 10px;">
+                            <label>Depth-Injected Author's Note <span style="color: var(--text-muted); font-weight: 400;">(pinned near the bottom of chat history so local GGUFs obey it)</span></label>
+                            <textarea id="rpAuthorsNoteInput" class="field-input" rows="2" placeholder="e.g. Keep tension high; the rival syndicate watches from the rafters."></textarea>
+                        </div>
+
+                        <div class="input-row" style="justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                                <label style="font-size: 12px; color: var(--text-soft); margin: 0;">Note Depth:</label>
+                                <select id="rpNoteDepth" class="field-select" style="width: auto; min-width: 110px;">
+                                    <option value="1">Depth 1 (Urgent)</option>
+                                    <option value="2" selected>Depth 2 (Balanced)</option>
+                                    <option value="3">Depth 3 (Subtle)</option>
+                                    <option value="4">Depth 4 (Background)</option>
+                                </select>
+                                <label style="font-size: 12px; color: var(--text-soft); display: inline-flex; align-items: center; gap: 6px; margin: 0;">
+                                    <input type="checkbox" id="rpAutoSummarize" checked /> Auto HMB Chapter Summaries
+                                </label>
+                            </div>
+                            <button class="btn btn-primary" onclick="saveRoleplayConfig()">💾 Save RP Brain</button>
+                        </div>
+
+                        <div style="background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap;">
+                                <span style="font-size: 12px; font-weight: 700; color: #c4b5fd;">📜 HMB Rolling Chapter Chronicle <span id="rpChapterCount" style="color: var(--text-muted); font-weight: 500;">(0 chapters)</span></span>
+                                <button class="btn btn-outline" style="padding: 4px 10px; font-size: 11.5px;" id="btnSummarizeChapter" onclick="summarizeCurrentChapter()">📜 Summarize Chapter Now</button>
+                            </div>
+                            <div id="rpChroniclePreview" style="font-size: 12px; color: var(--text-soft); white-space: pre-wrap; line-height: 1.45;">No chapter summaries distilled yet. As long chats overflow your context window, Sanctuary automatically distills past chapters into your 64-bit .hmb vault.</div>
+                        </div>
+                    </div>
+
                     <!-- Mood Selector -->
                     <div class="panel-card">
                         <div class="panel-title">Active Mood &amp; Temperament</div>
@@ -408,6 +480,29 @@
 
                         <div id="companionMemoriesList" style="display: flex; flex-direction: column; gap: 8px;">
                             <p style="font-size: 12px; color: var(--text-muted);">Loading HMB memory anchors...</p>
+                        </div>
+                    </div>
+
+                    <!-- Recursive World Info / Lorebook -->
+                    <div class="panel-card">
+                        <div class="panel-title">
+                            <span>📚 World Info &amp; Recursive Lorebook</span>
+                            <span id="lorebookCountBadge" class="source-pill">0 entries</span>
+                        </div>
+                        <p class="panel-sub">Scans the last 4 turns and chains recursively across related lore entries with priority budgeting.</p>
+                        <div class="field-grid-2" style="margin-bottom: 8px;">
+                            <input type="text" id="loreTitleInput" class="field-input" placeholder="Entry title (e.g. Moonspire Citadel)" />
+                            <input type="text" id="loreKeywordsInput" class="field-input" placeholder="Trigger keywords, comma-separated (e.g. moonspire, citadel, tower)" />
+                        </div>
+                        <div class="input-row" style="margin-bottom: 10px;">
+                            <input type="text" id="loreContentInput" class="field-input" style="flex: 1 1 220px;" placeholder="World lore injected when triggered..." onkeydown="if(event.key==='Enter')addLorebookEntry()" />
+                            <label style="font-size: 12px; color: var(--text-soft); display: inline-flex; align-items: center; gap: 5px; margin: 0;">
+                                <input type="checkbox" id="loreConstantCheck" /> Always Active
+                            </label>
+                            <button class="btn btn-primary" onclick="addLorebookEntry()">+ Add Lore</button>
+                        </div>
+                        <div id="lorebookList" style="display: flex; flex-direction: column; gap: 6px;">
+                            <p style="font-size: 12px; color: var(--text-muted);">No world lore entries yet.</p>
                         </div>
                     </div>
 

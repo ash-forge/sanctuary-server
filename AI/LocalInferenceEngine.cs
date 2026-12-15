@@ -35,6 +35,8 @@ public sealed record BackendModelEntry(
     bool IsActive,
     string Source);
 
+public sealed record DepthInjection(string Content, int DepthFromEnd = 2);
+
 public sealed record SamplingOptions(
     double Temperature = 0.85,
     double TopP = 0.95,
@@ -411,7 +413,8 @@ public class LocalInferenceEngine
         string userPrompt,
         List<Models.ChatMessageRecord>? history,
         SamplingOptions sampling,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        DepthInjection? depthInjection = null)
     {
         var backend = await ResolveActiveBackendAsync(ct);
         if (backend == null)
@@ -424,7 +427,7 @@ public class LocalInferenceEngine
 
         ActiveEngineName = backend.Value.Engine;
 
-        var openAiReply = await TryOpenAiChatAsync(backend.Value, systemPrompt, userPrompt, history, sampling, ct);
+        var openAiReply = await TryOpenAiChatAsync(backend.Value, systemPrompt, userPrompt, history, sampling, depthInjection, ct);
         if (!string.IsNullOrWhiteSpace(openAiReply))
             return CleanSanctuaryReply(openAiReply);
 
@@ -439,7 +442,7 @@ public class LocalInferenceEngine
         double temperature = 0.85,
         double topP = 0.95,
         CancellationToken ct = default)
-        => StreamResponseAsync(systemPrompt, userPrompt, history, onToken, SamplingOptions.Default with { Temperature = temperature, TopP = topP }, ct);
+        => StreamResponseAsync(systemPrompt, userPrompt, history, onToken, SamplingOptions.Default with { Temperature = temperature, TopP = topP }, ct, null);
 
     public async Task<string> StreamResponseAsync(
         string systemPrompt,
@@ -447,7 +450,8 @@ public class LocalInferenceEngine
         List<Models.ChatMessageRecord>? history,
         Func<string, Task> onToken,
         SamplingOptions sampling,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        DepthInjection? depthInjection = null)
     {
         var backend = await ResolveActiveBackendAsync(ct);
         if (backend == null)
@@ -461,7 +465,7 @@ public class LocalInferenceEngine
 
         try
         {
-            var payload = BuildChatPayload(backend.Value, systemPrompt, userPrompt, history, sampling, stream: true);
+            var payload = BuildChatPayload(backend.Value, systemPrompt, userPrompt, history, sampling, stream: true, depthInjection);
             using var req = CreateJsonPost($"{backend.Value.BaseUrl}/v1/chat/completions", payload, backend.Value.AuthKey);
             using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
 
@@ -553,7 +557,7 @@ public class LocalInferenceEngine
         }
 
         // Graceful non-streaming fallback
-        var fullReply = await GenerateResponseAsync(systemPrompt, userPrompt, history, sampling, ct);
+        var fullReply = await GenerateResponseAsync(systemPrompt, userPrompt, history, sampling, ct, depthInjection);
         await onToken(fullReply);
         return fullReply;
     }
@@ -736,22 +740,37 @@ public class LocalInferenceEngine
         return req;
     }
 
-    private static List<object> BuildMessages(string systemPrompt, string userPrompt, List<Models.ChatMessageRecord>? history)
+    private static List<object> BuildMessages(
+        string systemPrompt,
+        string userPrompt,
+        List<Models.ChatMessageRecord>? history,
+        DepthInjection? depthInjection = null)
     {
         var list = new List<object>();
         if (!string.IsNullOrWhiteSpace(systemPrompt))
             list.Add(new { role = "system", content = systemPrompt });
 
+        var turns = new List<object>();
         if (history != null)
         {
             foreach (var h in history)
             {
                 var role = string.Equals(h.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "assistant" : "user";
                 if (!string.IsNullOrWhiteSpace(h.Content))
-                    list.Add(new { role, content = h.Content });
+                    turns.Add(new { role, content = h.Content });
             }
         }
-        list.Add(new { role = "user", content = userPrompt });
+        turns.Add(new { role = "user", content = userPrompt });
+
+        // Splice Author's Note / Character Guidance at DepthFromEnd turns before the end so local GGUFs obey it strongly
+        if (depthInjection != null && !string.IsNullOrWhiteSpace(depthInjection.Content))
+        {
+            int depth = Math.Clamp(depthInjection.DepthFromEnd, 0, turns.Count);
+            int insertAt = Math.Clamp(turns.Count - depth, 0, turns.Count);
+            turns.Insert(insertAt, new { role = "system", content = depthInjection.Content });
+        }
+
+        list.AddRange(turns);
         return list;
     }
 
@@ -761,12 +780,13 @@ public class LocalInferenceEngine
         string userPrompt,
         List<Models.ChatMessageRecord>? history,
         SamplingOptions sampling,
-        bool stream)
+        bool stream,
+        DepthInjection? depthInjection = null)
     {
         var payload = new Dictionary<string, object>
         {
             ["model"] = backend.ModelHint,
-            ["messages"] = BuildMessages(systemPrompt, userPrompt, history),
+            ["messages"] = BuildMessages(systemPrompt, userPrompt, history, depthInjection),
             ["temperature"] = Math.Clamp(sampling.Temperature, 0.0, 2.5),
             ["top_p"] = Math.Clamp(sampling.TopP, 0.01, 1.0),
             ["min_p"] = Math.Clamp(sampling.MinP, 0.0, 1.0),
@@ -794,11 +814,12 @@ public class LocalInferenceEngine
         string userPrompt,
         List<Models.ChatMessageRecord>? history,
         SamplingOptions sampling,
+        DepthInjection? depthInjection,
         CancellationToken ct)
     {
         try
         {
-            var payload = BuildChatPayload(backend, systemPrompt, userPrompt, history, sampling, stream: false);
+            var payload = BuildChatPayload(backend, systemPrompt, userPrompt, history, sampling, stream: false, depthInjection);
             using var req = CreateJsonPost($"{backend.BaseUrl}/v1/chat/completions", payload, backend.AuthKey);
             using var resp = await _http.SendAsync(req, ct);
             if (!resp.IsSuccessStatusCode) return null;

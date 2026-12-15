@@ -166,7 +166,7 @@ public class Database
     public async Task<int> GetRelationshipXp(string cardId)
     {
         var raw = await GetSetting($"xp_{cardId}");
-        return int.TryParse(raw, out var xp) ? xp : 120;
+        return int.TryParse(raw, out var xp) ? xp : 0;
     }
 
     public async Task<int> AddRelationshipXp(string cardId, int amount)
@@ -565,6 +565,7 @@ public class Database
             var resetUtc = DateTime.UtcNow.ToString("O");
             batch.Upsert(CatSetting, $"reset_at_{cardId}", resetUtc);
             batch.Upsert(CatSetting, $"dismissed_gallery_{cardId}", "[]");
+            batch.Upsert(CatSetting, $"chapter_chronicle_{cardId}", JsonSerializer.Serialize(new Models.ChapterChronicleState { CardId = cardId }, JsonOpts));
             batch.Upsert(CatConversation, convId, JsonSerializer.Serialize(new StoredConversation
             {
                 Id = convId, CardId = cardId, Title = "Private Session", CreatedAt = now, UpdatedAt = now
@@ -594,6 +595,80 @@ public class Database
         if (string.IsNullOrWhiteSpace(entry.Id)) entry.Id = $"lore_{Guid.NewGuid().ToString("N")[..8]}";
         Vault.UpsertByCategoryAndConcept(CatLorebook, entry.Id, JsonSerializer.Serialize(entry, JsonOpts));
         return Task.CompletedTask;
+    }
+
+    public Task<bool> DeleteLorebook(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return Task.FromResult(false);
+        int removed = Vault.RemoveWhere(r => r.Category == CatLorebook && string.Equals(r.ConceptName, id, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(removed > 0);
+    }
+
+    public async Task<Models.RoleplayConfig> GetRoleplayConfig(string cardId, Models.CharacterCard? card = null)
+    {
+        var raw = await GetSetting($"rp_config_{cardId}");
+        var cfg = !string.IsNullOrWhiteSpace(raw) ? TryDeserialize<Models.RoleplayConfig>(raw) : null;
+        if (cfg == null)
+        {
+            cfg = new Models.RoleplayConfig
+            {
+                CardId = cardId,
+                Mode = Models.RoleplayModes.InferDefaultMode(card ?? await GetCard(cardId))
+            };
+        }
+        else
+        {
+            cfg.CardId = cardId;
+            if (string.IsNullOrWhiteSpace(cfg.Mode))
+                cfg.Mode = Models.RoleplayModes.InferDefaultMode(card ?? await GetCard(cardId));
+            else
+                cfg.Mode = Models.RoleplayModes.Normalize(cfg.Mode);
+        }
+        cfg.AuthorsNoteDepth = Math.Clamp(cfg.AuthorsNoteDepth, 0, 8);
+        cfg.ContextBudgetTokens = Math.Clamp(cfg.ContextBudgetTokens <= 0 ? 3500 : cfg.ContextBudgetTokens, 1024, 24576);
+        return cfg;
+    }
+
+    public Task SaveRoleplayConfig(Models.RoleplayConfig cfg)
+    {
+        cfg.Mode = Models.RoleplayModes.Normalize(cfg.Mode);
+        cfg.AuthorsNoteDepth = Math.Clamp(cfg.AuthorsNoteDepth, 0, 8);
+        cfg.ContextBudgetTokens = Math.Clamp(cfg.ContextBudgetTokens <= 0 ? 3500 : cfg.ContextBudgetTokens, 1024, 24576);
+        cfg.UpdatedAt = DateTime.UtcNow;
+        return SetSetting($"rp_config_{cfg.CardId}", JsonSerializer.Serialize(cfg, JsonOpts));
+    }
+
+    public async Task<Models.AffectState> GetAffectState(string cardId)
+    {
+        var raw = await GetSetting($"affect_{cardId}");
+        var state = !string.IsNullOrWhiteSpace(raw) ? TryDeserialize<Models.AffectState>(raw) : null;
+        return state ?? new Models.AffectState
+        {
+            CardId = cardId,
+            PrimaryMood = "Attentive & Warm",
+            Valence = 0.25,
+            Arousal = 0.40,
+            Dominance = 0.05
+        };
+    }
+
+    public Task SaveAffectState(Models.AffectState state)
+    {
+        state.UpdatedAt = DateTime.UtcNow;
+        return SetSetting($"affect_{state.CardId}", JsonSerializer.Serialize(state, JsonOpts));
+    }
+
+    public async Task<Models.ChapterChronicleState> GetChapterChronicle(string cardId)
+    {
+        var raw = await GetSetting($"chapter_chronicle_{cardId}");
+        var state = !string.IsNullOrWhiteSpace(raw) ? TryDeserialize<Models.ChapterChronicleState>(raw) : null;
+        return state ?? new Models.ChapterChronicleState { CardId = cardId };
+    }
+
+    public Task SaveChapterChronicle(Models.ChapterChronicleState state)
+    {
+        state.UpdatedAt = DateTime.UtcNow;
+        return SetSetting($"chapter_chronicle_{state.CardId}", JsonSerializer.Serialize(state, JsonOpts));
     }
 
     public Task<Models.UserProfile> GetUserProfile(string id = "default_user")
