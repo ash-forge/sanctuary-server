@@ -531,9 +531,24 @@
                             <span>🤖 Local GGUF Models Registry</span>
                             <span id="llmModelsCountBadge" class="pill-count">Scanning...</span>
                         </div>
-                        <p class="panel-sub">Discovered automatically across <code>~/HavenSuite/models/llm/</code> and local model folders. Hot-swap anytime with zero cloud calls:</p>
-                        <div id="localLlmModelsList" style="display: flex; flex-direction: column; gap: 8px;">
-                            <p style="font-size: 12.5px; color: var(--text-muted);">Scanning local GGUF models...</p>
+                        <p class="panel-sub">Discovered automatically across <code>~/HavenSuite/models/llm/</code> and local model folders. Select any local GGUF from the dropdown to hot-swap with zero cloud calls:</p>
+                        <div id="localLlmModelsEmpty" style="display: none; font-size: 12.5px; color: var(--text-muted);">
+                            No local .gguf files found in ~/HavenSuite/models/llm/. If haven-cpp is already running externally, Sanctuary connects to it automatically.
+                        </div>
+                        <div id="localLlmRegistryControls" class="model-dropdown-shell">
+                            <div class="model-filter-row">
+                                <input type="text" id="localLlmFilterInput" class="field-input model-filter-input" placeholder="🔍 Filter GGUFs (e.g. haven-chat, gemma4.5, e4b, iq4xs)..." oninput="renderLocalLlmDropdown()" />
+                                <span id="localLlmMatchCount" class="model-match-count"></span>
+                            </div>
+                            <div class="model-select-row">
+                                <select id="localLlmModelSelect" class="field-select model-select" aria-label="Local GGUF model" onchange="updateSelectedLlmPreview()">
+                                    <option value="">Scanning local GGUF models...</option>
+                                </select>
+                                <button id="btnLoadSelectedLlm" class="btn btn-primary model-load-btn" onclick="loadSelectedLocalLlmModel()" disabled>Load Model</button>
+                            </div>
+                            <div id="localLlmSelectedMeta" class="model-meta-strip">
+                                <span style="color: var(--text-muted);">Scanning local GGUF models...</span>
+                            </div>
                         </div>
                     </div>
 

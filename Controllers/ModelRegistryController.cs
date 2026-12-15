@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using SanctuaryServer.AI;
@@ -15,6 +16,7 @@ public record SelectModelRequest(string ModelPath);
 [Route("api/models")]
 public class ModelRegistryController : ControllerBase
 {
+    private static readonly Regex MultiPartShardRegex = new(@"-(?<part>\d{5})-of-\d{5}\.gguf$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private readonly LocalInferenceEngine _ai;
 
     public ModelRegistryController(LocalInferenceEngine ai)
@@ -22,9 +24,31 @@ public class ModelRegistryController : ControllerBase
         _ai = ai;
     }
 
-    [HttpGet]
-    public IActionResult ListModels()
+    private static bool IsNonStandaloneAuxGguf(string fileName)
     {
+        if (fileName.StartsWith("mmproj-", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var shardMatch = MultiPartShardRegex.Match(fileName);
+        if (shardMatch.Success && int.TryParse(shardMatch.Groups["part"].Value, out var partNum) && partNum > 1)
+            return true;
+
+        return false;
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ListModels()
+    {
+        var diag = await _ai.GetDiagnosticsAsync();
+        var activeModelName = diag.Healthy ? diag.ActiveModel?.Trim() : null;
+        var activeModelStem = !string.IsNullOrWhiteSpace(activeModelName)
+            ? Path.GetFileNameWithoutExtension(activeModelName)
+            : null;
+        // Only fall back to configured ActiveModelPath if the live backend didn't report a model name
+        var activeModelFullPath = string.IsNullOrWhiteSpace(activeModelName) && !string.IsNullOrWhiteSpace(_ai.ActiveModelPath)
+            ? Path.GetFullPath(_ai.ActiveModelPath)
+            : null;
+
         var models = new List<ModelItem>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -43,15 +67,34 @@ public class ModelRegistryController : ControllerBase
                     var full = Path.GetFullPath(f);
                     if (!seen.Add(full)) continue;
                     var fi = new FileInfo(full);
-                    var isActive = !string.IsNullOrWhiteSpace(_ai.ActiveModelPath) &&
-                        string.Equals(Path.GetFullPath(_ai.ActiveModelPath), full, StringComparison.OrdinalIgnoreCase);
+                    if (IsNonStandaloneAuxGguf(fi.Name)) continue;
+
+                    var fileStem = Path.GetFileNameWithoutExtension(fi.Name);
+                    var isActive =
+                        (activeModelFullPath != null && string.Equals(activeModelFullPath, full, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrWhiteSpace(activeModelName) &&
+                            (string.Equals(fi.Name, activeModelName, StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(fileStem, activeModelName, StringComparison.OrdinalIgnoreCase) ||
+                             (!string.IsNullOrWhiteSpace(activeModelStem) && string.Equals(fileStem, activeModelStem, StringComparison.OrdinalIgnoreCase))));
+
                     models.Add(new ModelItem(fi.Name, full, fi.Length, isActive, source));
                 }
             }
             catch { }
         }
 
-        return Ok(new { ok = true, count = models.Count, activeEngine = _ai.ActiveEngineName, models });
+        models = models
+            .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return Ok(new
+        {
+            ok = true,
+            count = models.Count,
+            activeEngine = diag.Healthy ? diag.Engine : _ai.ActiveEngineName,
+            activeModel = diag.ActiveModel,
+            models
+        });
     }
 
     [HttpPost("select")]

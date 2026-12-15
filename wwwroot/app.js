@@ -1769,42 +1769,165 @@ async function checkHealth() {
     }
 }
 
+let cachedLocalLlmModels = [];
+let cachedLocalLlmEngine = 'standby';
+
+function classifyLocalLlmFamily(name) {
+    const lower = String(name || '').toLowerCase();
+    if (lower.startsWith('haven-chat')) return '⚡ Haven Chat';
+    if (lower.startsWith('gemma4.5') || lower.startsWith('gemma-4.5')) return '✨ Gemma 4.5';
+    if (lower.startsWith('gemma4') || lower.startsWith('gemma-4')) return '🧠 Gemma 4';
+    return '🌐 Other Local GGUFs';
+}
+
 async function loadLocalLlmModels() {
-    const list = document.getElementById('localLlmModelsList');
+    const select = document.getElementById('localLlmModelSelect');
+    const controls = document.getElementById('localLlmRegistryControls');
+    const emptyEl = document.getElementById('localLlmModelsEmpty');
     const badge = document.getElementById('llmModelsCountBadge');
-    if (!list) return;
+    if (!select) return;
     try {
         const resp = await fetch('/api/models');
         if (!resp.ok) return;
         const data = await resp.json();
-        const models = data.models || [];
-        if (badge) badge.textContent = `${models.length} GGUF${models.length === 1 ? '' : 's'}`;
+        cachedLocalLlmModels = data.models || [];
+        cachedLocalLlmEngine = data.activeEngine || 'standby';
+        if (badge) badge.textContent = `${cachedLocalLlmModels.length} GGUF${cachedLocalLlmModels.length === 1 ? '' : 's'}`;
 
-        if (models.length === 0) {
-            list.innerHTML = '<div style="font-size:12.5px; color:var(--text-muted);">No local .gguf files found in ~/HavenSuite/models/llm/. If haven-cpp is already running externally, Sanctuary connects to it automatically.</div>';
+        if (cachedLocalLlmModels.length === 0) {
+            if (controls) controls.style.display = 'none';
+            if (emptyEl) emptyEl.style.display = 'block';
             return;
         }
-        list.innerHTML = '';
-        models.slice(0, 16).forEach(m => {
-            const gb = (m.sizeBytes / (1024 * 1024 * 1024)).toFixed(2);
-            const row = document.createElement('div');
-            row.className = `model-row ${m.isActive ? 'active' : ''}`;
-            row.innerHTML = `
-                <div style="min-width:0; flex:1;">
-                    <div style="font-size:13px; font-weight:700; color:#fff; word-break:break-word;">${m.isActive ? '🟢 ' : ''}${escapeHtml(m.name)}</div>
-                    <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${escapeHtml(m.source)} · ${gb} GB</div>
-                </div>
-            `;
-            const btn = document.createElement('button');
-            btn.className = m.isActive ? 'btn btn-outline' : 'btn btn-primary';
-            btn.style.cssText = 'padding:6px 12px; font-size:12px;';
-            btn.textContent = m.isActive ? 'Active' : 'Load Model';
-            btn.disabled = !!m.isActive;
-            btn.onclick = () => selectLocalLlmModel(m.path, m.name);
-            row.appendChild(btn);
-            list.appendChild(row);
-        });
+        if (controls) controls.style.display = 'flex';
+        if (emptyEl) emptyEl.style.display = 'none';
+
+        const activeModel = cachedLocalLlmModels.find(m => m.isActive);
+        renderLocalLlmDropdown(activeModel ? activeModel.path : null);
     } catch {}
+}
+
+function renderLocalLlmDropdown(preferredPath = null) {
+    const select = document.getElementById('localLlmModelSelect');
+    const filterInput = document.getElementById('localLlmFilterInput');
+    const matchBadge = document.getElementById('localLlmMatchCount');
+    if (!select) return;
+
+    const query = (filterInput?.value || '').trim().toLowerCase();
+    const prevValue = select.value;
+    const filtered = query
+        ? cachedLocalLlmModels.filter(m =>
+            (m.name || '').toLowerCase().includes(query) ||
+            (m.source || '').toLowerCase().includes(query))
+        : cachedLocalLlmModels;
+
+    if (matchBadge) {
+        matchBadge.textContent = query ? `${filtered.length} / ${cachedLocalLlmModels.length} shown` : '';
+        matchBadge.style.display = query ? 'inline-flex' : 'none';
+    }
+
+    select.innerHTML = '';
+    if (filtered.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = `No local GGUF matches "${filterInput?.value || ''}"`;
+        select.appendChild(opt);
+        updateSelectedLlmPreview();
+        return;
+    }
+
+    const familyOrder = ['⚡ Haven Chat', '✨ Gemma 4.5', '🧠 Gemma 4', '🌐 Other Local GGUFs'];
+    const grouped = new Map();
+    for (const fam of familyOrder) grouped.set(fam, []);
+    for (const m of filtered) {
+        const fam = classifyLocalLlmFamily(m.name);
+        if (!grouped.has(fam)) grouped.set(fam, []);
+        grouped.get(fam).push(m);
+    }
+
+    for (const [fam, items] of grouped.entries()) {
+        if (items.length === 0) continue;
+        const grp = document.createElement('optgroup');
+        grp.label = `${fam} (${items.length})`;
+        for (const m of items) {
+            const gb = (m.sizeBytes / (1024 * 1024 * 1024)).toFixed(2);
+            const opt = document.createElement('option');
+            opt.value = m.path;
+            opt.textContent = `${m.isActive ? '🟢 ' : ''}${m.name} (${gb} GB)${m.isActive ? ' · Active' : ''}`;
+            grp.appendChild(opt);
+        }
+        select.appendChild(grp);
+    }
+
+    // Choose best default selection: explicit preferredPath -> active -> previous selection -> first match
+    const activeInFiltered = filtered.find(m => m.isActive)?.path;
+    if (preferredPath && filtered.some(m => m.path === preferredPath)) {
+        select.value = preferredPath;
+    } else if (prevValue && filtered.some(m => m.path === prevValue)) {
+        select.value = prevValue;
+    } else if (activeInFiltered) {
+        select.value = activeInFiltered;
+    } else {
+        select.value = filtered[0].path;
+    }
+
+    updateSelectedLlmPreview();
+}
+
+function updateSelectedLlmPreview() {
+    const select = document.getElementById('localLlmModelSelect');
+    const btn = document.getElementById('btnLoadSelectedLlm');
+    const meta = document.getElementById('localLlmSelectedMeta');
+    if (!select || !btn || !meta) return;
+
+    const selected = cachedLocalLlmModels.find(m => m.path === select.value);
+    if (!selected) {
+        btn.disabled = true;
+        btn.className = 'btn btn-outline model-load-btn';
+        btn.textContent = 'Load Model';
+        meta.innerHTML = '<span style="color: var(--text-muted);">No model selected.</span>';
+        return;
+    }
+
+    const gb = (selected.sizeBytes / (1024 * 1024 * 1024)).toFixed(2);
+    const parts = (selected.path || '').split(/[\\/]/);
+    const shortPath = parts.length > 2 ? `...\\${parts[parts.length - 2]}\\${parts[parts.length - 1]}` : selected.path;
+
+    meta.className = `model-meta-strip ${selected.isActive ? 'active' : ''}`;
+    meta.innerHTML = `
+        <span class="model-meta-pill ${selected.isActive ? 'live' : ''}">${selected.isActive ? `🟢 Active (${escapeHtml(cachedLocalLlmEngine)})` : '⚪ Ready to Load'}</span>
+        <span class="model-meta-pill">${gb} GB</span>
+        <span class="model-meta-pill">${escapeHtml(selected.source)}</span>
+        <span class="model-meta-path" title="${escapeAttr(selected.path)}">${escapeHtml(shortPath)}</span>
+    `;
+
+    if (selected.isActive) {
+        btn.disabled = true;
+        btn.className = 'btn btn-outline model-load-btn';
+        btn.textContent = '🟢 Active';
+    } else {
+        btn.disabled = false;
+        btn.className = 'btn btn-primary model-load-btn';
+        btn.textContent = '🚀 Load Model';
+    }
+}
+
+async function loadSelectedLocalLlmModel() {
+    const select = document.getElementById('localLlmModelSelect');
+    const btn = document.getElementById('btnLoadSelectedLlm');
+    if (!select) return;
+    const selected = cachedLocalLlmModels.find(m => m.path === select.value);
+    if (!selected || selected.isActive) return;
+
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Loading...';
+    }
+    try {
+        await selectLocalLlmModel(selected.path, selected.name);
+    } finally {
+        updateSelectedLlmPreview();
+    }
 }
 
 async function selectLocalLlmModel(modelPath, modelName) {
