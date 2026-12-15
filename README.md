@@ -1,45 +1,58 @@
-# 🏛️ Project Sanctuary Server v2.0
+# 🏛️ Project Sanctuary Server v2.1.0
 
-**A 100% Local, Sovereign, Zero-Telemetry Companion & Fantasy Roleplay Server.**
+**A 100% Local, Unrestricted, Zero-Telemetry Sovereign Fantasy & Companion Roleplay Server.**
 
-Built as a private, self-hosted alternative to cloud companion platforms (PolyBuzz, Character.ai, Chai) where **your chats, characters, memories, diaries, portraits, and voices stay strictly on your own hardware** — never logged, never sold, and never harvested to train third-party models.
+Built as a private, self-hosted alternative to cloud companion platforms (PolyBuzz, Character.ai, Chai) where **your chats, characters, memories, diaries, portraits, and voices stay strictly on your own hardware** — never filtered by a cloud host, never logged, never sold, and never harvested to train third-party models.
 
 ---
 
-## ✨ What's New in v2.0
+## ✨ What's New in v2.1.0 (Sovereign Fantasy Overhaul)
 
-- **Zero-SQLite Native 64-Bit HMB Binary Vault (`sanctuary.hmb`)**:
-  - **Zero External NuGet Dependencies**: Completely replaced SQLite with a pure C# 64-bit **`HAVENMEM` v2 (`0x00020000`)** binary engine (`HmbVaultEngine`) — 100% byte-for-byte binary-compatible with `haven-cpp`, `haven-server-cs`, and `hmb-core.js`.
-  - **128-Dim Semantic Vector Recall**: Companion memories live natively in HMB cognitive partitions (`CORE_IDENTITY`, `EPISODIC`, `SEMANTIC`, `EMOTIONAL`) with cosine similarity + salience scoring, plus autonomic `[REMEMBER: CATEGORY | Title | Content]` tag support and `/api/hmb/search`.
-  - **Atomic Crash-Safe Persistence**: All cards, conversations, lorebooks, diaries, gallery metadata, settings, and PBKDF2 PIN hashes persist atomically in a single portable `.hmb` file.
-- **Bare-Metal Sovereign AI Integration**:
-  - **LLM Runtime**: Auto-connects to **[haven-cpp](https://github.com/ssfdre38/haven-cpp)** (`:11436`), local `llama-server` (`:11438`), or **[Haven Server CS](https://github.com/ssfdre38/haven-server-cs)** (`:18799`) via OpenAI-compatible `/v1/chat/completions`, with **real-time SSE token streaming** (`/api/chat/stream`).
-  - **Diffusion & Instant Selfies**: Auto-connects to **haven-diff-server** (`:1235`) with structured LoRA injection, plus automatic discovery of checkpoints & LoRAs forged in **[Ash Forge / Diffusion Forge](https://github.com/ash-forge/ash-forge)** (`~/HavenSuite/models/`), keeping legacy `sd-server` (`:7860`) as fallback.
-  - **100% Offline Voice TTS**: Zero cloud TTS calls — routes strictly through local **Vocal Forge / Haven Voice**, local Kokoro-ONNX (`~/HavenSuite/models/voices`), or on-device OS speech synthesis.
+- **Native Bare-Metal Sovereign Stack (Zero Python)**:
+  - **Native `haven-cpp` Hot-Swap**: Live `POST /v1/models/load` hot-swapping, auto model directory registration, active model + hardware backend telemetry, and tuned DRY / Min-P / `repetition_penalty` streaming samplers.
+  - **Zero-Python Offline Voice**: Routes natively to **[Vocal Forge](https://github.com/ash-forge/vocal-forge)** (`:18940`) and **Haven Voice**, preserving custom forged voice IDs verbatim via `/api/voice/voices`.
+- **Deep Fantasy Roleplay Architecture**:
+  - **5 Modular Unrestricted RP Modes**: `FantasyRpg`, `SlowBurn`, `DevotedPartner`, `SliceOfLife`, and `CardPure` — full creative freedom on your own hardware while faithfully honoring every character sheet and setting.
+  - **Depth-Injected Author's Note**: Spliced directly into the conversation window at configurable depth (`0–8`) for laser-sharp pacing and tone control.
+  - **2-Hop Recursive Lorebook Engine**: Multi-turn keyword + secondary-keyword scanning with recursive world-lore chaining and Tavern V2/V3 `character_book` import/export.
+  - **Live PAD Affect, Dynamic Scene State & 5-Tier XP Progression**: Automatic `[SCENE: location | outfit | activity]` tracking and evolving emotional state per character.
+  - **64-Bit HMB Chapter Chronicles**: Token-budgeted context packing + rolling chapter distillation anchored permanently into `sanctuary.hmb` (`HAVENMEM` v2, 128-dim semantic recall, zero SQLite).
+- **RP Craft Studio (Web UI & Android Glass)**:
+  - **Non-Destructive Swipes (`‹ 1/N ›`)**: Regenerate and switch across alternate takes seamlessly in `.hmb` plus Tavern V2/V3 `alternate_greetings`.
+  - **Story Threads & Exact-Message Forking (`📖` / `🌿`)**: Run multiple story branches per character or fork a brand-new timeline from any turn.
+  - **Director Whisper (`🎬 OOC`) & 5 Writing Styles**: Out-of-character scene direction + `VividNovel`, `ActionRpg`, `SlowBurnProse`, `SnappyChat`, and `Unchained` presets + `▶ Continue`.
+- **Async Diffusion Studio & 1-Click Fantasy Forge**:
+  - **Non-Blocking Async Scene Rendering**: Chat streams back immediately while `haven-diff-server` (`:1235`) renders in the background (`GET /api/chat/render/{jobId}`) and hot-swaps finished art directly into Chat and Gallery.
+  - **Per-Character LoRA Consistency Lock**: Lock a Diffusion Forge LoRA + weight per companion card for consistent portraits and scene illustrations.
+  - **1-Click Fantasy Character Forge**: Manifest a complete companion (card, alternate greetings, starter lorebooks, RP config, voice, and optional portrait) from a single concept prompt.
+- **Bundled Android Glass Companion (`v2.1.0`)**:
+  - Visit `/sanctuary-glass.apk` on your running server (or grab it from [project-sanctuary-android-glass](https://github.com/ash-forge/project-sanctuary-android-glass/releases)) for full mobile parity with Swipes, Threads/Forks, Director OOC, and Async Scene pop-in.
 - **Zero-Trust Privacy & Security**:
-  - **PBKDF2-SHA256 Privacy Vault PIN Lock**: Lock all private API routes, database backups, and `/uploads/` media with a salted PIN + rate-limited lockout (`HTTP 423 Locked` while locked).
-  - **Hardened LoRA Downloader**: HTTPS-only with DNS-resolved SSRF protection (blocks loopback, RFC1918, CGNAT, and link-local ranges) and strict filename containment.
-  - **Zero-Telemetry Response Headers**: `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`.
-- **Deep Companion Continuity & Roleplay UX**:
-  - **Active 64-Bit HMB Memory Recall**: Extracts deduplicated personal facts/preferences per character into native `.hmb` cognitive partitions and semantically recalls them into every conversation, with full View/Add/Delete UI.
-  - **Full Message Controls**: Live streaming bubbles, **Regenerate**, **Edit**, **Delete**, and **1-Click Offline Voice** playback.
-  - **Tavern V1/V2/V3 Card Support**: Drag-and-drop PNG/JSON import, 1-click JSON export, clone, Fantasy Matrix builder, Lorebooks, Group Roleplay, Secret Diary, Wardrobe, and VRM Stage.
-  - **Mobile-Ready Web UI**: Responsive slide-out drawer, `100dvh` safe-area layout, and touch-friendly composer for phones and tablets.
+  - **PBKDF2-SHA256 Privacy Vault PIN Lock**: Protects all private APIs, backups, and `/uploads/` media (`HTTP 423 Locked`).
+  - **SSRF-Hardened LoRA Downloader** & **Zero-Telemetry Headers** (`Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`).
 
 ---
 
 ## 🚀 Quick Start
 
-### Prerequisites
-- [.NET 10 SDK](https://dotnet.microsoft.com/)
-- Any local sovereign model runtime (recommended: **[Ash Forge](https://ash-forge.com)** / **haven-cpp** + **haven-diff-server**, or local `llama-server`)
+### Option 1 — Prebuilt Release (Zero Prerequisites)
+Download the latest release from **[GitHub Releases](https://github.com/ash-forge/sanctuary-server/releases)**:
+- **Windows Installer**: `SanctuaryServer-Setup-v2.1.0-win-x64.exe` (self-contained .NET 10, no SDK needed)
+- **Windows Portable**: `SanctuaryServer-v2.1.0-win-x64.zip` → run `sanctuary-server.exe --open`
+- **Linux Portable**: `SanctuaryServer-v2.1.0-linux-x64.zip` → unzip and run `./sanctuary-server`
 
-### Run Locally
+Open **`http://127.0.0.1:5200`** in your desktop or mobile browser.
+
+### Option 2 — Run From Source (.NET 10 SDK)
 ```bash
 cp appsettings.example.json appsettings.json
 dotnet run
 ```
-Open **`http://127.0.0.1:5200`** in your desktop or mobile browser.
+
+### Build Release Packages Locally
+```powershell
+pwsh -File .\publish.ps1 -Version 2.1.0
+```
 
 ### Optional Environment Overrides
 - `ASPNETCORE_URLS`: Override listen URL/port (e.g. `http://127.0.0.1:5200`).
@@ -50,4 +63,5 @@ Open **`http://127.0.0.1:5200`** in your desktop or mobile browser.
 ## 🔗 Ecosystem
 Part of the **[Ash Forge](https://github.com/ash-forge)** & **Haven Sovereign AI** ecosystem:
 - **Forge your own weights**: [Mind Forge](https://github.com/ash-forge/mind-forge) (LLMs) · [Diffusion Forge](https://github.com/ash-forge/diffusion-forge) (Images/LoRAs) · [Vocal Forge](https://github.com/ash-forge/vocal-forge) (Voices) · [Avatar Forge](https://github.com/ash-forge/avatar-forge) (3D VRMs)
+- **Mobile Client**: [Sanctuary Glass Android](https://github.com/ash-forge/project-sanctuary-android-glass)
 - **Deploy weights in 1 click**: Drop GGUF/SafeTensors into `~/HavenSuite/models/` via [Ash Forge](https://github.com/ash-forge/ash-forge) and Sanctuary picks them up automatically.

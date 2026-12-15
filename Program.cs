@@ -1,8 +1,12 @@
 using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -10,7 +14,21 @@ using SanctuaryServer.AI;
 using SanctuaryServer.Data;
 using SanctuaryServer.Security;
 
-var builder = WebApplication.CreateBuilder(args);
+var openBrowser = args.Any(a => a.Equals("--open", StringComparison.OrdinalIgnoreCase));
+var filteredArgs = args.Where(a => !a.Equals("--open", StringComparison.OrdinalIgnoreCase)).ToArray();
+
+var baseDir = AppContext.BaseDirectory;
+var publishedWwwRoot = Path.Combine(baseDir, "wwwroot");
+var webOptions = Directory.Exists(publishedWwwRoot)
+    ? new WebApplicationOptions
+    {
+        Args = filteredArgs,
+        ContentRootPath = baseDir,
+        WebRootPath = publishedWwwRoot
+    }
+    : new WebApplicationOptions { Args = filteredArgs };
+
+var builder = WebApplication.CreateBuilder(webOptions);
 
 var hostStr = builder.Configuration.GetValue<string>("Sanctuary:ServerHost") ?? "127.0.0.1";
 var port = builder.Configuration.GetValue<int>("Sanctuary:ServerPort", 5200);
@@ -107,8 +125,13 @@ app.Use(async (context, next) =>
     await next();
 });
 
+var contentTypes = new FileExtensionContentTypeProvider();
+contentTypes.Mappings[".apk"] = "application/vnd.android.package-archive";
+contentTypes.Mappings[".glb"] = "model/gltf-binary";
+contentTypes.Mappings[".vrm"] = "model/gltf-binary";
+
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = contentTypes });
 
 app.MapControllers();
 
@@ -125,9 +148,22 @@ app.Lifetime.ApplicationStopping.Register(() =>
 });
 
 Console.WriteLine("=================================================");
-Console.WriteLine("  🏛️ PROJECT SANCTUARY SERVER v2.0 - ONLINE");
+Console.WriteLine("  🏛️ PROJECT SANCTUARY SERVER v2.1.0 - ONLINE");
 Console.WriteLine($"  Web UI: http://{hostStr}:{port}");
-Console.WriteLine("  100% Local & Sovereign — Zero Cloud Telemetry");
+Console.WriteLine("  100% Local & Unrestricted — Zero Cloud Telemetry");
 Console.WriteLine("=================================================");
+
+if (openBrowser)
+{
+    var launchUrl = $"http://127.0.0.1:{port}";
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(launchUrl) { UseShellExecute = true });
+        }
+        catch { /* headless environment without browser handler */ }
+    });
+}
 
 app.Run();

@@ -52,7 +52,7 @@ public class ApiController : ControllerBase
         {
             status = "online",
             app = "Project Sanctuary Server",
-            version = "2.0.0-hmb64",
+            version = "2.1.0-hmb64",
             privacy = "100%-local-zero-telemetry",
             storage = "64-bit HMB (HAVENMEM .hmb)",
             ai_status = llm.Healthy ? $"ready ({llm.Engine})" : "offline_standby",
