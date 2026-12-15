@@ -965,6 +965,118 @@ html, body {
     background: var(--secondary);
 }
 
+.swipe-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    background: rgba(139, 92, 246, 0.16);
+    border: 1px solid rgba(139, 92, 246, 0.38);
+    border-radius: 10px;
+    padding: 1px 5px;
+    font-size: 11px;
+    color: #ddd6fe;
+    font-weight: 700;
+}
+
+.swipe-nav button {
+    background: transparent;
+    border: none;
+    color: #fff;
+    cursor: pointer;
+    padding: 1px 4px;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1;
+}
+
+.swipe-nav button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.rp-craft-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 4px 0 6px;
+    flex-shrink: 0;
+}
+
+.rp-craft-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.rp-mini-select {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    color: #e2e8f0;
+    border-radius: 9px;
+    padding: 4px 9px;
+    font-size: 12px;
+    font-weight: 600;
+    max-width: 195px;
+    outline: none;
+}
+
+.rp-mini-select:focus {
+    border-color: var(--primary);
+}
+
+.rp-mini-btn {
+    background: rgba(30, 41, 59, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    color: #e2e8f0;
+    border-radius: 9px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.16s;
+}
+
+.rp-mini-btn:hover {
+    border-color: var(--primary);
+    color: #fff;
+    background: rgba(139, 92, 246, 0.22);
+}
+
+.rp-mini-btn.active {
+    border-color: var(--secondary);
+    background: rgba(236, 72, 153, 0.25);
+    color: #fff;
+}
+
+.rp-mini-btn.danger:hover {
+    border-color: #ef4444;
+    background: rgba(239, 68, 68, 0.22);
+}
+
+.director-whisper-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    margin-bottom: 6px;
+    border-radius: 10px;
+    background: rgba(139, 92, 246, 0.12);
+    border: 1px solid rgba(139, 92, 246, 0.35);
+    flex-shrink: 0;
+}
+
+.director-tag {
+    font-size: 11px;
+    font-weight: 800;
+    color: #c4b5fd;
+    white-space: nowrap;
+}
+
 .msg-text {
     font-size: 14.5px;
     line-height: 1.6;

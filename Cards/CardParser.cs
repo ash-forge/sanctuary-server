@@ -49,11 +49,24 @@ public static class CardParser
                        GetString(target, "world_scenario", 
                        GetString(target, "situation", ""))).Trim();
 
-        // Resolve First Message / Starter
+        // Resolve First Message & Tavern V2/V3 Alternate Greetings
         var firstMsg = GetString(target, "first_mes", 
                        GetString(target, "first_msg", 
                        GetString(target, "char_greeting", 
                        GetString(target, "greeting", "")))).Trim();
+
+        var alternateGreetings = new List<string>();
+        if (target.TryGetProperty("alternate_greetings", out var altEl) && altEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in altEl.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String)
+                {
+                    var g = item.GetString()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(g)) alternateGreetings.Add(g);
+                }
+            }
+        }
 
         // Resolve System Prompt & Formatting Instructions
         var systemPrompt = GetString(target, "system_prompt", "").Trim();
@@ -122,6 +135,7 @@ public static class CardParser
             Personality = personality,
             Scenario = scenario,
             FirstMsg = firstMsg,
+            AlternateGreetings = alternateGreetings,
             SystemPrompt = systemPrompt,
             MesExample = mesExample,
             PostHistoryInstructions = postHistoryInstructions,

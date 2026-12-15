@@ -78,6 +78,8 @@ public class Database
         public string CardId { get; set; } = "default_card";
         public string Role { get; set; } = "user";
         public string Content { get; set; } = "";
+        public List<string>? Swipes { get; set; }
+        public int ActiveSwipeIndex { get; set; }
         public string? MsgUuid { get; set; }
         public string? ImageUrl { get; set; }
         public string CreatedAt { get; set; } = "";
@@ -176,7 +178,14 @@ public class Database
         return updated;
     }
 
-    public Task AddMessage(string conversationId, string role, string content, string? uuid = null, string cardId = "default_card", string? imageUrl = null)
+    public Task AddMessage(
+        string conversationId,
+        string role,
+        string content,
+        string? uuid = null,
+        string cardId = "default_card",
+        string? imageUrl = null,
+        List<string>? swipes = null)
     {
         if (!string.IsNullOrEmpty(uuid))
         {
@@ -188,18 +197,25 @@ public class Database
 
         var now = NowIso();
         var conv = Vault.FindFirst(r => r.Category == CatConversation && r.ConceptName == conversationId);
+        var defaultTitle = conversationId == $"session_{cardId}" ? "Main Story" : "Story Thread";
         var convObj = conv != null
-            ? TryDeserialize<StoredConversation>(conv.TextContent) ?? new StoredConversation { Id = conversationId, CardId = cardId, CreatedAt = now }
-            : new StoredConversation { Id = conversationId, CardId = cardId, CreatedAt = now };
+            ? TryDeserialize<StoredConversation>(conv.TextContent) ?? new StoredConversation { Id = conversationId, CardId = cardId, Title = defaultTitle, CreatedAt = now }
+            : new StoredConversation { Id = conversationId, CardId = cardId, Title = defaultTitle, CreatedAt = now };
         convObj.UpdatedAt = now;
 
         var cleanImg = string.IsNullOrWhiteSpace(imageUrl) || imageUrl == "null" ? null : imageUrl;
+        List<string>? cleanSwipes = null;
+        if (swipes != null && swipes.Count > 1)
+            cleanSwipes = swipes.Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+
         var msgObj = new StoredMessage
         {
             ConversationId = conversationId,
             CardId = cardId,
             Role = role,
             Content = content,
+            Swipes = cleanSwipes != null && cleanSwipes.Count > 1 ? cleanSwipes : null,
+            ActiveSwipeIndex = 0,
             MsgUuid = uuid,
             ImageUrl = cleanImg,
             CreatedAt = now
@@ -212,6 +228,26 @@ public class Database
         });
 
         return Task.CompletedTask;
+    }
+
+    public Task SeedOpeningGreetingIfEmpty(string conversationId, Models.CharacterCard card)
+    {
+        var hasAny = Vault.FindFirst(r => r.Category == CatMessage && r.ConceptName == conversationId) != null;
+        if (hasAny) return Task.CompletedTask;
+
+        var greetings = new List<string>();
+        if (!string.IsNullOrWhiteSpace(card.FirstMsg)) greetings.Add(card.FirstMsg.Trim());
+        if (card.AlternateGreetings != null)
+        {
+            foreach (var alt in card.AlternateGreetings)
+            {
+                if (!string.IsNullOrWhiteSpace(alt) && !greetings.Contains(alt.Trim(), StringComparer.Ordinal))
+                    greetings.Add(alt.Trim());
+            }
+        }
+        if (greetings.Count == 0) return Task.CompletedTask;
+
+        return AddMessage(conversationId, "assistant", greetings[0], null, card.Id, null, greetings.Count > 1 ? greetings : null);
     }
 
     public Task<List<Models.CharacterCard>> GetCards()
@@ -444,11 +480,15 @@ public class Database
             .Select(r =>
             {
                 var m = TryDeserialize<StoredMessage>(r.TextContent) ?? new StoredMessage();
+                var swipes = m.Swipes != null && m.Swipes.Count > 0 ? m.Swipes : new List<string> { m.Content };
+                var idx = Math.Clamp(m.ActiveSwipeIndex, 0, Math.Max(0, swipes.Count - 1));
                 return (object)new
                 {
                     id = (int)r.Id,
                     role = m.Role,
                     content = m.Content,
+                    swipes,
+                    activeSwipeIndex = idx,
                     imageUrl = m.ImageUrl,
                     created_at = m.CreatedAt
                 };
@@ -507,7 +547,199 @@ public class Database
         var msg = TryDeserialize<StoredMessage>(rec.TextContent);
         if (msg == null) return Task.FromResult(false);
         msg.Content = content;
+        if (msg.Swipes != null && msg.Swipes.Count > 0)
+        {
+            var idx = Math.Clamp(msg.ActiveSwipeIndex, 0, msg.Swipes.Count - 1);
+            msg.Swipes[idx] = content;
+        }
         return Task.FromResult(Vault.UpdateContentById((ulong)id, JsonSerializer.Serialize(msg, JsonOpts)));
+    }
+
+    public Task<(bool Ok, List<string> Swipes, int ActiveIndex)> AppendSwipe(int messageId, string newContent, string? newImageUrl = null)
+    {
+        var rec = Vault.FindFirst(r => r.Category == CatMessage && r.Id == (ulong)messageId);
+        if (rec == null) return Task.FromResult((false, new List<string>(), 0));
+        var msg = TryDeserialize<StoredMessage>(rec.TextContent);
+        if (msg == null) return Task.FromResult((false, new List<string>(), 0));
+
+        msg.Swipes ??= new List<string> { msg.Content };
+        if (msg.Swipes.Count == 0) msg.Swipes.Add(msg.Content);
+        msg.Swipes.Add(newContent);
+        msg.ActiveSwipeIndex = msg.Swipes.Count - 1;
+        msg.Content = newContent;
+        if (!string.IsNullOrWhiteSpace(newImageUrl) && newImageUrl != "null")
+            msg.ImageUrl = newImageUrl;
+
+        var ok = Vault.UpdateContentById((ulong)messageId, JsonSerializer.Serialize(msg, JsonOpts));
+        return Task.FromResult((ok, new List<string>(msg.Swipes), msg.ActiveSwipeIndex));
+    }
+
+    public Task<(bool Ok, string Content, List<string> Swipes, int ActiveIndex)> SelectSwipe(int messageId, int index)
+    {
+        var rec = Vault.FindFirst(r => r.Category == CatMessage && r.Id == (ulong)messageId);
+        if (rec == null) return Task.FromResult((false, "", new List<string>(), 0));
+        var msg = TryDeserialize<StoredMessage>(rec.TextContent);
+        if (msg == null) return Task.FromResult((false, "", new List<string>(), 0));
+
+        var swipes = msg.Swipes != null && msg.Swipes.Count > 0 ? msg.Swipes : new List<string> { msg.Content };
+        if (index < 0 || index >= swipes.Count)
+            return Task.FromResult((false, msg.Content, swipes, msg.ActiveSwipeIndex));
+
+        msg.Swipes = swipes;
+        msg.ActiveSwipeIndex = index;
+        msg.Content = swipes[index];
+        var ok = Vault.UpdateContentById((ulong)messageId, JsonSerializer.Serialize(msg, JsonOpts));
+        return Task.FromResult((ok, msg.Content, new List<string>(swipes), index));
+    }
+
+    public Task<Models.ChatMessageRecord?> GetLastAssistantMessage(string conversationId)
+    {
+        var lastAsst = Vault.Query(r => r.Category == CatMessage && r.ConceptName == conversationId)
+            .OrderByDescending(r => r.Id)
+            .FirstOrDefault(r => string.Equals(TryDeserialize<StoredMessage>(r.TextContent)?.Role, "assistant", StringComparison.OrdinalIgnoreCase));
+        if (lastAsst == null) return Task.FromResult<Models.ChatMessageRecord?>(null);
+        var m = TryDeserialize<StoredMessage>(lastAsst.TextContent);
+        if (m == null) return Task.FromResult<Models.ChatMessageRecord?>(null);
+        return Task.FromResult<Models.ChatMessageRecord?>(new Models.ChatMessageRecord
+        {
+            Id = (int)lastAsst.Id,
+            Role = m.Role,
+            Content = m.Content,
+            MsgUuid = m.MsgUuid,
+            ImageUrl = m.ImageUrl,
+            CreatedAt = m.CreatedAt
+        });
+    }
+
+    public Task<List<object>> GetConversationsForCard(string cardId)
+    {
+        var mainId = $"session_{cardId}";
+        var convMap = new Dictionary<string, StoredConversation>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var rec in Vault.Query(r => r.Category == CatConversation))
+        {
+            var c = TryDeserialize<StoredConversation>(rec.TextContent);
+            if (c != null && string.Equals(c.CardId, cardId, StringComparison.OrdinalIgnoreCase))
+                convMap[c.Id] = c;
+        }
+
+        if (!convMap.ContainsKey(mainId))
+        {
+            convMap[mainId] = new StoredConversation
+            {
+                Id = mainId,
+                CardId = cardId,
+                Title = "Main Story",
+                CreatedAt = NowIso(),
+                UpdatedAt = NowIso()
+            };
+        }
+        else if (string.IsNullOrWhiteSpace(convMap[mainId].Title) || convMap[mainId].Title == "Private Session")
+        {
+            convMap[mainId].Title = "Main Story";
+        }
+
+        var results = new List<object>();
+        foreach (var c in convMap.Values.OrderByDescending(x => x.Id == mainId).ThenByDescending(x => x.UpdatedAt))
+        {
+            var msgs = Vault.Query(r => r.Category == CatMessage && r.ConceptName == c.Id)
+                .OrderBy(r => r.Id)
+                .ToList();
+            var lastMsg = msgs.Count > 0 ? TryDeserialize<StoredMessage>(msgs[^1].TextContent) : null;
+            var preview = lastMsg?.Content?.Replace("\r", " ").Replace("\n", " ").Trim() ?? "";
+            if (preview.Length > 70) preview = preview[..70] + "…";
+
+            results.Add(new
+            {
+                id = c.Id,
+                cardId = c.CardId,
+                title = string.IsNullOrWhiteSpace(c.Title) ? (c.Id == mainId ? "Main Story" : "Story Branch") : c.Title,
+                isMain = c.Id == mainId,
+                messageCount = msgs.Count,
+                lastPreview = preview,
+                updatedAt = c.UpdatedAt
+            });
+        }
+
+        return Task.FromResult(results);
+    }
+
+    public async Task<string> CreateConversationThread(string cardId, string? title, Models.CharacterCard? card)
+    {
+        var convId = $"thread_{cardId}_{Guid.NewGuid().ToString("N")[..8]}";
+        var now = NowIso();
+        var cleanTitle = string.IsNullOrWhiteSpace(title) ? $"New Adventure ({DateTime.Now:MMM d, HH:mm})" : title.Trim();
+        var conv = new StoredConversation
+        {
+            Id = convId,
+            CardId = cardId,
+            Title = cleanTitle,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        Vault.UpsertByCategoryAndConcept(CatConversation, convId, JsonSerializer.Serialize(conv, JsonOpts));
+
+        if (card != null)
+            await SeedOpeningGreetingIfEmpty(convId, card);
+
+        return convId;
+    }
+
+    public Task<(string? NewConversationId, int CopiedMessages)> ForkConversationAtMessage(string sourceConvId, string cardId, int upToMessageId, string? title)
+    {
+        var sourceMsgs = Vault.Query(r => r.Category == CatMessage && r.ConceptName == sourceConvId && r.Id <= (ulong)upToMessageId)
+            .OrderBy(r => r.Id)
+            .Select(r => TryDeserialize<StoredMessage>(r.TextContent))
+            .Where(m => m != null)
+            .Cast<StoredMessage>()
+            .ToList();
+
+        if (sourceMsgs.Count == 0)
+            return Task.FromResult<(string?, int)>((null, 0));
+
+        var newConvId = $"thread_{cardId}_{Guid.NewGuid().ToString("N")[..8]}";
+        var now = NowIso();
+        var cleanTitle = string.IsNullOrWhiteSpace(title) ? $"Branch · Turn {sourceMsgs.Count}" : title.Trim();
+
+        Vault.BatchWrite(batch =>
+        {
+            batch.Upsert(CatConversation, newConvId, JsonSerializer.Serialize(new StoredConversation
+            {
+                Id = newConvId,
+                CardId = cardId,
+                Title = cleanTitle,
+                CreatedAt = now,
+                UpdatedAt = now
+            }, JsonOpts));
+
+            foreach (var src in sourceMsgs)
+            {
+                var clone = new StoredMessage
+                {
+                    ConversationId = newConvId,
+                    CardId = cardId,
+                    Role = src.Role,
+                    Content = src.Content,
+                    Swipes = src.Swipes != null ? new List<string>(src.Swipes) : null,
+                    ActiveSwipeIndex = src.ActiveSwipeIndex,
+                    ImageUrl = src.ImageUrl,
+                    CreatedAt = src.CreatedAt
+                };
+                batch.Add(CatMessage, newConvId, JsonSerializer.Serialize(clone, JsonOpts));
+            }
+        });
+
+        return Task.FromResult<(string?, int)>((newConvId, sourceMsgs.Count));
+    }
+
+    public Task<bool> DeleteConversationThread(string conversationId)
+    {
+        if (string.IsNullOrWhiteSpace(conversationId) || conversationId.StartsWith("session_", StringComparison.OrdinalIgnoreCase))
+            return Task.FromResult(false);
+
+        Vault.RemoveWhere(r => r.Category == CatMessage && r.ConceptName == conversationId, persist: false);
+        int removed = Vault.RemoveWhere(r => r.Category == CatConversation && r.ConceptName == conversationId, persist: true);
+        return Task.FromResult(removed > 0);
     }
 
     public Task<bool> DeleteLastAssistantMessage(string conversationId)
@@ -624,6 +856,7 @@ public class Database
             else
                 cfg.Mode = Models.RoleplayModes.Normalize(cfg.Mode);
         }
+        cfg.WritingStyle = Models.WritingStyles.Normalize(cfg.WritingStyle);
         cfg.AuthorsNoteDepth = Math.Clamp(cfg.AuthorsNoteDepth, 0, 8);
         cfg.ContextBudgetTokens = Math.Clamp(cfg.ContextBudgetTokens <= 0 ? 3500 : cfg.ContextBudgetTokens, 1024, 24576);
         return cfg;
@@ -632,6 +865,7 @@ public class Database
     public Task SaveRoleplayConfig(Models.RoleplayConfig cfg)
     {
         cfg.Mode = Models.RoleplayModes.Normalize(cfg.Mode);
+        cfg.WritingStyle = Models.WritingStyles.Normalize(cfg.WritingStyle);
         cfg.AuthorsNoteDepth = Math.Clamp(cfg.AuthorsNoteDepth, 0, 8);
         cfg.ContextBudgetTokens = Math.Clamp(cfg.ContextBudgetTokens <= 0 ? 3500 : cfg.ContextBudgetTokens, 1024, 24576);
         cfg.UpdatedAt = DateTime.UtcNow;

@@ -23,7 +23,8 @@ public record SaveRoleplayConfigDto(
     string? Activity = null,
     int ContextBudgetTokens = 3500,
     bool AutoSummarize = true,
-    string? RelationshipStageOverride = null);
+    string? RelationshipStageOverride = null,
+    string? WritingStyle = null);
 
 public record SaveLorebookDto(
     string? Id,
@@ -117,18 +118,22 @@ public class PartnerController : ControllerBase
     public async Task<IActionResult> SaveRoleplayConfig([FromBody] SaveRoleplayConfigDto dto)
     {
         var cardId = string.IsNullOrWhiteSpace(dto.CardId) ? "default_card" : dto.CardId.Trim();
+        var existingCfg = await _db.GetRoleplayConfig(cardId);
         var cfg = new RoleplayConfig
         {
             CardId = cardId,
-            Mode = RoleplayModes.Normalize(dto.Mode),
-            AuthorsNote = (dto.AuthorsNote ?? "").Trim(),
+            Mode = string.IsNullOrWhiteSpace(dto.Mode) ? existingCfg.Mode : RoleplayModes.Normalize(dto.Mode),
+            WritingStyle = string.IsNullOrWhiteSpace(dto.WritingStyle) ? existingCfg.WritingStyle : WritingStyles.Normalize(dto.WritingStyle),
+            AuthorsNote = dto.AuthorsNote != null ? dto.AuthorsNote.Trim() : existingCfg.AuthorsNote,
             AuthorsNoteDepth = Math.Clamp(dto.AuthorsNoteDepth, 0, 8),
-            Location = (dto.Location ?? "").Trim(),
-            TimeOfDay = string.IsNullOrWhiteSpace(dto.TimeOfDay) ? "Auto" : dto.TimeOfDay.Trim(),
-            Activity = (dto.Activity ?? "").Trim(),
-            ContextBudgetTokens = Math.Clamp(dto.ContextBudgetTokens <= 0 ? 3500 : dto.ContextBudgetTokens, 1024, 24576),
+            Location = dto.Location != null ? dto.Location.Trim() : existingCfg.Location,
+            TimeOfDay = string.IsNullOrWhiteSpace(dto.TimeOfDay) ? existingCfg.TimeOfDay : dto.TimeOfDay.Trim(),
+            Activity = dto.Activity != null ? dto.Activity.Trim() : existingCfg.Activity,
+            ContextBudgetTokens = Math.Clamp(dto.ContextBudgetTokens <= 0 ? existingCfg.ContextBudgetTokens : dto.ContextBudgetTokens, 1024, 24576),
             AutoSummarize = dto.AutoSummarize,
-            RelationshipStageOverride = string.IsNullOrWhiteSpace(dto.RelationshipStageOverride) ? null : dto.RelationshipStageOverride.Trim()
+            RelationshipStageOverride = dto.RelationshipStageOverride != null
+                ? (string.IsNullOrWhiteSpace(dto.RelationshipStageOverride) ? null : dto.RelationshipStageOverride.Trim())
+                : existingCfg.RelationshipStageOverride
         };
 
         await _db.SaveRoleplayConfig(cfg);

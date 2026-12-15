@@ -183,8 +183,37 @@
                         <div class="chip" onclick="sendActionChip('🥐 How was your day?')">🥐 Ask about her day</div>
                     </div>
 
+                    <!-- Slim Roleplay Craft Bar (Threads, Writing Style, Continue, Director OOC) -->
+                    <div class="rp-craft-bar">
+                        <div class="rp-craft-group">
+                            <select id="chatThreadSelect" class="rp-mini-select" title="Switch story thread or branch" onchange="switchChatThread(this.value)">
+                                <option value="">📖 Main Story</option>
+                            </select>
+                            <button class="rp-mini-btn" onclick="createNewChatThread()" title="Start a brand-new story thread with this companion">+ New</button>
+                            <button class="rp-mini-btn danger" id="btnDeleteThread" style="display:none;" onclick="deleteActiveBranchThread()" title="Delete current story branch">✕</button>
+                        </div>
+                        <div class="rp-craft-group">
+                            <select id="chatWritingStyle" class="rp-mini-select" title="Prose &amp; sampling style preset" onchange="changeWritingStyle(this.value)">
+                                <option value="VividNovel">✍️ Vivid Novel</option>
+                                <option value="ActionRpg">⚔️ Action RPG</option>
+                                <option value="SlowBurnProse">🕯️ Slow-Burn</option>
+                                <option value="SnappyChat">⚡ Snappy Chat</option>
+                                <option value="Unchained">🔥 Unchained</option>
+                            </select>
+                            <button class="rp-mini-btn" id="btnContinueReply" onclick="continueLastReply()" title="Continue narration from last companion message">▶ Continue</button>
+                            <button class="rp-mini-btn" id="btnDirectorToggle" onclick="toggleDirectorWhisper()" title="Secretly steer the next turn (OOC Director Whisper)">🎬 Director</button>
+                        </div>
+                    </div>
+
+                    <!-- Collapsible Director Whisper (OOC) Bar -->
+                    <div class="director-whisper-bar" id="directorWhisperBar" style="display:none;">
+                        <span class="director-tag">🎬 OOC</span>
+                        <input type="text" id="directorWhisperInput" class="field-input" style="flex:1; padding:6px 10px; font-size:12.5px;" placeholder="Whisper secret scene direction for the next turn (never spoken aloud)..." />
+                        <button class="rp-mini-btn" onclick="clearDirectorWhisper()" title="Clear whisper">Clear</button>
+                    </div>
+
                     <div class="chat-input-wrapper">
-                        <textarea id="chatInput" placeholder="Write a private message..." rows="1"></textarea>
+                        <textarea id="chatInput" placeholder="Write a private message... (tip: use ((OOC: ...)) for inline scene direction)" rows="1"></textarea>
                         <button id="sendBtn" class="btn btn-primary">Send ➔</button>
                     </div>
                 </div>

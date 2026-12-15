@@ -167,6 +167,7 @@ public static class SanctuaryPromptBuilder
                 break;
         }
 
+        sb.AppendLine(WritingStyles.GetStyleDirective(rpConfig?.WritingStyle));
         sb.AppendLine("Optional inline tags (only when natural, placed at the very end of your reply): [SELFIE: brief visual pose, outfit, expression, setting] when taking/sending a photo; [SCENE: location | outfit | activity] only when the scene or outfit meaningfully changes; [REMEMBER: CATEGORY | Title | Fact] to commit an important lasting fact to memory.");
 
         // 7. Rolling Chapter Chronicle (long-term story continuity from earlier turns)

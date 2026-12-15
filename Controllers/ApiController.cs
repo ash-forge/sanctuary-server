@@ -182,7 +182,7 @@ public class ApiController : ControllerBase
                 tags = new[] { "Sanctuary", "Companion", "Sovereign" },
                 creator = "Sanctuary Server",
                 character_version = "2.0",
-                alternate_greetings = Array.Empty<string>(),
+                alternate_greetings = card.AlternateGreetings ?? new System.Collections.Generic.List<string>(),
                 extensions = new
                 {
                     visual_anchor = card.VisualAnchor,

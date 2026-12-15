@@ -1,5 +1,7 @@
 let cards = [];
 let activeCard = null;
+let activeConversationId = null;
+let cachedCardThreads = [];
 let activeTab = 'chat';
 let momentsSubTab = 'photos';
 let vaultState = { hasPin: false, isLocked: false };
@@ -238,11 +240,12 @@ function startCrossDeviceSync() {
         if (document.hidden || vaultState.isLocked || isChatStreaming || !activeCard) return;
         try {
             if (activeTab === 'chat') {
-                const resp = await fetch(`/api/chat/history/session_${encodeURIComponent(activeCard.id)}`);
+                const convId = getActiveConversationId();
+                const resp = await fetch(`/api/chat/history/${encodeURIComponent(convId)}`);
                 if (resp.status === 423) { showVaultLockOverlay(); return; }
                 if (!resp.ok) return;
                 const list = await resp.json();
-                const sig = JSON.stringify((list || []).map(m => [m.id, m.role, m.content, m.imageUrl]));
+                const sig = JSON.stringify((list || []).map(m => [m.id, m.role, m.content, m.imageUrl, m.activeSwipeIndex, (m.swipes || []).length]));
                 if (sig !== lastChatSyncSig && lastChatSyncSig !== '') {
                     lastChatSyncSig = sig;
                     renderChatList(list);
@@ -635,11 +638,18 @@ function openCompanionBioModal(card = activeCard) {
     });
 }
 
+function getActiveConversationId() {
+    if (activeConversationId) return activeConversationId;
+    return activeCard ? `session_${activeCard.id}` : 'session_default_card';
+}
+
 function selectCompanion(c) {
     activeCard = c;
+    activeConversationId = `session_${c.id}`;
     closeMobileSidebar();
     renderCompanionPills();
     updateActiveCompanionHeader();
+    loadChatThreadsAndStyle();
     loadChatHistory();
     if (activeTab === 'partner') loadPartnerWorkspace();
     if (activeTab === 'moments') loadMoments();
@@ -682,20 +692,238 @@ function updateActiveCompanionHeader() {
     updateCompanionAtmosphere(activeCard);
 }
 
-// ── Chat History, SSE Streaming & Message Actions ──────────────────────────
+// ── Chat History, SSE Streaming, Swipes, Threads, Forks & Director OOC ─────
+async function loadChatThreadsAndStyle() {
+    if (!activeCard) return;
+    try {
+        const [tResp, rpResp] = await Promise.all([
+            fetch(`/api/chat/threads/${encodeURIComponent(activeCard.id)}`),
+            fetch(`/api/partner/rp-state/${encodeURIComponent(activeCard.id)}`)
+        ]);
+        if (tResp.ok) {
+            const tData = await tResp.json();
+            cachedCardThreads = tData.threads || [];
+            renderChatThreadSelect();
+        }
+        if (rpResp.ok) {
+            const rpData = await rpResp.json();
+            const styleSel = document.getElementById('chatWritingStyle');
+            if (styleSel && rpData.config?.writingStyle) {
+                styleSel.value = rpData.config.writingStyle;
+            }
+        }
+    } catch {}
+}
+
+function renderChatThreadSelect() {
+    const sel = document.getElementById('chatThreadSelect');
+    const delBtn = document.getElementById('btnDeleteThread');
+    if (!sel) return;
+    const currentId = getActiveConversationId();
+    sel.innerHTML = '';
+    const list = cachedCardThreads.length > 0
+        ? cachedCardThreads
+        : [{ id: `session_${activeCard?.id || 'default_card'}`, title: 'Main Story', isMain: true, messageCount: 0 }];
+
+    for (const t of list) {
+        const opt = document.createElement('option');
+        opt.value = t.id;
+        const icon = t.isMain ? '📖' : '🌿';
+        const cnt = t.messageCount ? ` (${t.messageCount})` : '';
+        opt.textContent = `${icon} ${t.title}${cnt}`;
+        sel.appendChild(opt);
+    }
+    if (list.some(t => t.id === currentId)) {
+        sel.value = currentId;
+    } else if (list.length > 0) {
+        activeConversationId = list[0].id;
+        sel.value = list[0].id;
+    }
+    const activeThread = list.find(t => t.id === sel.value);
+    if (delBtn) delBtn.style.display = activeThread && !activeThread.isMain ? 'inline-flex' : 'none';
+}
+
+function switchChatThread(convId) {
+    if (!convId) return;
+    activeConversationId = convId;
+    renderChatThreadSelect();
+    loadChatHistory();
+}
+
+function createNewChatThread() {
+    if (!activeCard) return;
+    openPromptModal({
+        title: `New Story Thread with ${activeCard.name}`,
+        label: 'Thread Title (optional)',
+        value: '',
+        placeholder: 'e.g. Moonspire Heist, Tavern Encounter, Alternate Ending',
+        confirmLabel: '✨ Start Thread',
+        onConfirm: async (title) => {
+            try {
+                const resp = await fetch('/api/chat/threads', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ cardId: activeCard.id, title: (title || '').trim() || null })
+                });
+                if (resp.status === 423) { showVaultLockOverlay(); return; }
+                const data = await resp.json();
+                if (resp.ok && data.ok) {
+                    cachedCardThreads = data.threads || [];
+                    activeConversationId = data.conversationId;
+                    renderChatThreadSelect();
+                    await loadChatHistory();
+                    showToast('Started a fresh story thread!', 'success');
+                }
+            } catch (e) {
+                showToast('Thread error: ' + e.message, 'error');
+            }
+        }
+    });
+}
+
+function deleteActiveBranchThread() {
+    const convId = getActiveConversationId();
+    if (!activeCard || convId.startsWith('session_')) return;
+    openConfirmModal(
+        'Delete Story Branch',
+        'Permanently delete this alternate timeline branch? Your Main Story and HMB memories stay intact.',
+        '🗑 Delete Branch',
+        async () => {
+            try {
+                const resp = await fetch(`/api/chat/threads/${encodeURIComponent(convId)}`, { method: 'DELETE' });
+                if (resp.status === 423) { showVaultLockOverlay(); return; }
+                activeConversationId = `session_${activeCard.id}`;
+                await loadChatThreadsAndStyle();
+                await loadChatHistory();
+                showToast('Story branch deleted.', 'info');
+            } catch (e) {
+                showToast('Delete branch error: ' + e.message, 'error');
+            }
+        },
+        true
+    );
+}
+
+async function forkFromMessage(messageId) {
+    if (!activeCard || !messageId) return;
+    try {
+        const resp = await fetch('/api/chat/fork', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                conversationId: getActiveConversationId(),
+                cardId: activeCard.id,
+                messageId
+            })
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+            cachedCardThreads = data.threads || [];
+            activeConversationId = data.conversationId;
+            renderChatThreadSelect();
+            await loadChatHistory();
+            showToast(data.message || 'Branched timeline!', 'success');
+        } else {
+            showToast(data.error || 'Could not fork timeline.', 'error');
+        }
+    } catch (e) {
+        showToast('Fork error: ' + e.message, 'error');
+    }
+}
+
+async function selectMessageSwipe(messageId, targetIndex) {
+    try {
+        const resp = await fetch('/api/chat/swipe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ messageId, index: targetIndex })
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        if (resp.ok) {
+            await loadChatHistory();
+        }
+    } catch (e) {
+        showToast('Swipe error: ' + e.message, 'error');
+    }
+}
+
+async function changeWritingStyle(style) {
+    if (!activeCard) return;
+    try {
+        const resp = await fetch('/api/partner/rp-config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cardId: activeCard.id, mode: '', writingStyle: style })
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        if (resp.ok) showToast(`Writing style set to ${style}`, 'success', 2000);
+    } catch {}
+}
+
+function toggleDirectorWhisper() {
+    const bar = document.getElementById('directorWhisperBar');
+    const btn = document.getElementById('btnDirectorToggle');
+    if (!bar) return;
+    const visible = bar.style.display !== 'none';
+    bar.style.display = visible ? 'none' : 'flex';
+    if (btn) btn.classList.toggle('active', !visible);
+    if (!visible) document.getElementById('directorWhisperInput')?.focus();
+}
+
+function clearDirectorWhisper() {
+    const inp = document.getElementById('directorWhisperInput');
+    if (inp) inp.value = '';
+}
+
+async function continueLastReply() {
+    if (!activeCard || isChatStreaming) return;
+    const btn = document.getElementById('btnContinueReply');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Writing…'; }
+    isChatStreaming = true;
+    try {
+        const directorNote = document.getElementById('directorWhisperInput')?.value.trim() || null;
+        const writingStyle = document.getElementById('chatWritingStyle')?.value || null;
+        const resp = await fetch('/api/chat/continue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                conversationId: getActiveConversationId(),
+                cardId: activeCard.id,
+                directorNote,
+                writingStyle
+            })
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+            if (directorNote) clearDirectorWhisper();
+            await loadChatHistory();
+            showToast('Continued narration seamlessly!', 'success', 2000);
+        } else {
+            showToast(data.error || 'Could not continue narration.', 'error');
+        }
+    } catch (e) {
+        showToast('Continue error: ' + e.message, 'error');
+    } finally {
+        isChatStreaming = false;
+        if (btn) { btn.disabled = false; btn.textContent = '▶ Continue'; }
+    }
+}
+
 function renderChatList(list) {
     const history = document.getElementById('messageHistory');
     if (!history) return;
     history.innerHTML = '';
     if (!list || list.length === 0) {
-        renderAssistantMessage(activeCard?.firstMsg || `Hey! I'm right here with you. What's on your mind? ❤️`, null, null, false);
+        renderAssistantMessage(activeCard?.firstMsg || `Hey! I'm right here with you. What's on your mind? ❤️`, null, null, false, null, 0);
     } else {
         list.forEach((msg, idx) => {
             const isLast = idx === list.length - 1;
             if (msg.role === 'user') {
                 renderUserMessage(msg.content, msg.id);
             } else {
-                renderAssistantMessage(msg.content, msg.imageUrl, msg.id, isLast);
+                renderAssistantMessage(msg.content, msg.imageUrl, msg.id, isLast, msg.swipes || null, msg.activeSwipeIndex || 0);
             }
         });
     }
@@ -708,10 +936,11 @@ async function loadChatHistory() {
     history.innerHTML = '<div style="color:var(--text-muted); font-size:12px; text-align:center; padding:12px;">Loading private conversation from 64-bit HMB...</div>';
 
     try {
-        const resp = await fetch(`/api/chat/history/session_${encodeURIComponent(activeCard.id)}`);
+        const convId = getActiveConversationId();
+        const resp = await fetch(`/api/chat/history/${encodeURIComponent(convId)}`);
         if (resp.status === 423) { showVaultLockOverlay(); return; }
         const list = await resp.json();
-        lastChatSyncSig = JSON.stringify((list || []).map(m => [m.id, m.role, m.content, m.imageUrl]));
+        lastChatSyncSig = JSON.stringify((list || []).map(m => [m.id, m.role, m.content, m.imageUrl, m.activeSwipeIndex, (m.swipes || []).length]));
         renderChatList(list);
     } catch {
         history.innerHTML = '<div style="color:var(--text-muted); font-size:13px; text-align:center; padding:20px;">Standby. Ready to chat privately on your hardware.</div>';
@@ -751,6 +980,12 @@ function renderUserMessage(text, messageId = null) {
         const actions = document.createElement('div');
         actions.className = 'msg-actions';
 
+        const forkBtn = document.createElement('button');
+        forkBtn.className = 'msg-mini-btn';
+        forkBtn.textContent = '🌿';
+        forkBtn.title = 'Fork alternate timeline from here';
+        forkBtn.onclick = () => forkFromMessage(messageId);
+
         const editBtn = document.createElement('button');
         editBtn.className = 'msg-mini-btn';
         editBtn.textContent = '✏️';
@@ -763,6 +998,7 @@ function renderUserMessage(text, messageId = null) {
         delBtn.title = 'Delete message';
         delBtn.onclick = () => deleteChatMessage(messageId);
 
+        actions.appendChild(forkBtn);
         actions.appendChild(editBtn);
         actions.appendChild(delBtn);
         header.appendChild(actions);
@@ -779,7 +1015,7 @@ function renderUserMessage(text, messageId = null) {
     return div;
 }
 
-function renderAssistantMessage(text, imageUrl, messageId = null, allowRegen = false) {
+function renderAssistantMessage(text, imageUrl, messageId = null, allowRegen = false, swipes = null, activeSwipeIndex = 0) {
     const history = document.getElementById('messageHistory');
     const div = document.createElement('div');
     div.className = 'msg-bubble assistant';
@@ -795,6 +1031,30 @@ function renderAssistantMessage(text, imageUrl, messageId = null, allowRegen = f
     const actions = document.createElement('div');
     actions.className = 'msg-actions';
 
+    if (messageId && Array.isArray(swipes) && swipes.length > 1) {
+        const nav = document.createElement('span');
+        nav.className = 'swipe-nav';
+        const prevBtn = document.createElement('button');
+        prevBtn.textContent = '‹';
+        prevBtn.title = 'Previous take';
+        prevBtn.disabled = activeSwipeIndex <= 0;
+        prevBtn.onclick = () => selectMessageSwipe(messageId, activeSwipeIndex - 1);
+
+        const counter = document.createElement('span');
+        counter.textContent = `${activeSwipeIndex + 1}/${swipes.length}`;
+
+        const nextBtn = document.createElement('button');
+        nextBtn.textContent = '›';
+        nextBtn.title = 'Next take';
+        nextBtn.disabled = activeSwipeIndex >= swipes.length - 1;
+        nextBtn.onclick = () => selectMessageSwipe(messageId, activeSwipeIndex + 1);
+
+        nav.appendChild(prevBtn);
+        nav.appendChild(counter);
+        nav.appendChild(nextBtn);
+        actions.appendChild(nav);
+    }
+
     const voiceBtn = document.createElement('button');
     voiceBtn.className = 'msg-voice-btn';
     voiceBtn.textContent = '▶ Voice';
@@ -805,13 +1065,19 @@ function renderAssistantMessage(text, imageUrl, messageId = null, allowRegen = f
     if (allowRegen) {
         const regenBtn = document.createElement('button');
         regenBtn.className = 'msg-mini-btn';
-        regenBtn.textContent = '↻ Regen';
-        regenBtn.title = 'Regenerate response';
+        regenBtn.textContent = '↻ New Take';
+        regenBtn.title = 'Generate alternate swipe take (preserves previous takes)';
         regenBtn.onclick = () => regenerateLastReply();
         actions.appendChild(regenBtn);
     }
 
     if (messageId) {
+        const forkBtn = document.createElement('button');
+        forkBtn.className = 'msg-mini-btn';
+        forkBtn.textContent = '🌿';
+        forkBtn.title = 'Fork alternate timeline from here';
+        forkBtn.onclick = () => forkFromMessage(messageId);
+
         const editBtn = document.createElement('button');
         editBtn.className = 'msg-mini-btn';
         editBtn.textContent = '✏️';
@@ -824,6 +1090,7 @@ function renderAssistantMessage(text, imageUrl, messageId = null, allowRegen = f
         delBtn.title = 'Delete message';
         delBtn.onclick = () => deleteChatMessage(messageId);
 
+        actions.appendChild(forkBtn);
         actions.appendChild(editBtn);
         actions.appendChild(delBtn);
     }
@@ -880,14 +1147,21 @@ async function sendMessage() {
     const bodyEl = streamDiv.querySelector('.msg-text');
     let streamedText = '';
 
+    const directorNote = document.getElementById('directorWhisperInput')?.value.trim() || null;
+    const writingStyle = document.getElementById('chatWritingStyle')?.value || null;
+    const convId = getActiveConversationId();
+    if (directorNote) clearDirectorWhisper();
+
     try {
         const resp = await fetch('/api/chat/stream', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                conversationId: `session_${activeCard.id}`,
+                conversationId: convId,
                 cardId: activeCard.id,
-                message: text
+                message: text,
+                directorNote,
+                writingStyle
             })
         });
 
@@ -934,15 +1208,17 @@ async function sendMessage() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    conversationId: `session_${activeCard.id}`,
+                    conversationId: convId,
                     cardId: activeCard.id,
-                    message: text
+                    message: text,
+                    directorNote,
+                    writingStyle
                 })
             });
             if (resp.status === 423) { streamDiv.remove(); showVaultLockOverlay(); return; }
             const data = await resp.json();
             streamDiv.remove();
-            renderAssistantMessage(data.reply, data.selfieUrl, data.messageId, true);
+            renderAssistantMessage(data.reply, data.selfieUrl, data.messageId, true, data.swipes || null, data.activeSwipeIndex || 0);
         } catch (err2) {
             streamDiv.remove();
             showToast('Chat error: ' + err2.message, 'error');
@@ -951,11 +1227,12 @@ async function sendMessage() {
         isChatStreaming = false;
         if (sendBtn) sendBtn.disabled = false;
         try {
-            const syncResp = await fetch(`/api/chat/history/session_${encodeURIComponent(activeCard.id)}`);
+            const syncResp = await fetch(`/api/chat/history/${encodeURIComponent(convId)}`);
             if (syncResp.ok) {
                 const synced = await syncResp.json();
-                lastChatSyncSig = JSON.stringify((synced || []).map(m => [m.id, m.role, m.content, m.imageUrl]));
+                lastChatSyncSig = JSON.stringify((synced || []).map(m => [m.id, m.role, m.content, m.imageUrl, m.activeSwipeIndex, (m.swipes || []).length]));
             }
+            loadChatThreadsAndStyle();
         } catch {}
     }
 }
@@ -982,20 +1259,28 @@ function confirmResetChat() {
 
 async function regenerateLastReply() {
     if (!activeCard) return;
-    showToast('Regenerating locally…', 'info', 2000);
+    showToast('Generating new alternate take…', 'info', 2000);
     try {
+        const directorNote = document.getElementById('directorWhisperInput')?.value.trim() || null;
+        const writingStyle = document.getElementById('chatWritingStyle')?.value || null;
         const resp = await fetch('/api/chat/regenerate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                conversationId: `session_${activeCard.id}`,
-                cardId: activeCard.id
+                conversationId: getActiveConversationId(),
+                cardId: activeCard.id,
+                directorNote,
+                writingStyle
             })
         });
         if (resp.status === 423) { showVaultLockOverlay(); return; }
         const data = await resp.json();
         if (data.ok) {
+            if (directorNote) clearDirectorWhisper();
             await loadChatHistory();
+            if (Array.isArray(data.swipes) && data.swipes.length > 1) {
+                showToast(`Take ${data.activeSwipeIndex + 1} / ${data.swipes.length} ready — swipe ‹ › anytime!`, 'success', 2400);
+            }
         } else {
             showToast(data.error || 'Could not regenerate response.', 'error');
         }

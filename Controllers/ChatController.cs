@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -14,8 +15,29 @@ using SanctuaryServer.Models;
 
 namespace SanctuaryServer.Controllers;
 
-public record SendMessageRequest(string ConversationId, string CardId, string Message, string? MessageUuid);
-public record RegenerateRequest(string ConversationId, string CardId);
+public record SendMessageRequest(
+    string ConversationId,
+    string CardId,
+    string Message,
+    string? MessageUuid = null,
+    string? DirectorNote = null,
+    string? WritingStyle = null);
+
+public record RegenerateRequest(
+    string ConversationId,
+    string CardId,
+    string? DirectorNote = null,
+    string? WritingStyle = null);
+
+public record ContinueRequest(
+    string ConversationId,
+    string CardId,
+    string? DirectorNote = null,
+    string? WritingStyle = null);
+
+public record SelectSwipeRequest(int MessageId, int Index);
+public record CreateThreadRequest(string CardId, string? Title = null);
+public record ForkThreadRequest(string ConversationId, string CardId, int MessageId, string? Title = null);
 public record EditMessageRequest(string Content);
 public record RawHistoryTurn(string Role, string Content);
 public record RawChatRequest(
@@ -33,6 +55,10 @@ public record RawChatRequest(
 [Route("api/chat")]
 public class ChatController : ControllerBase
 {
+    private static readonly Regex InlineOocRegex = new(
+        @"\(\(\s*(?:OOC\s*:\s*)?([^)]+)\)\)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private readonly Database _db;
     private readonly LocalInferenceEngine _ai;
     private readonly SdImageGenerator _sd;
@@ -53,13 +79,86 @@ public class ChatController : ControllerBase
         {
             var cardId = conversationId["session_".Length..];
             var card = await _db.GetCard(cardId);
-            if (card != null && !string.IsNullOrWhiteSpace(card.FirstMsg))
+            if (card != null)
             {
-                await _db.AddMessage(conversationId, "assistant", card.FirstMsg, null, cardId);
+                await _db.SeedOpeningGreetingIfEmpty(conversationId, card);
                 msgs = await _db.GetMessages(conversationId, 100);
             }
         }
         return Ok(msgs);
+    }
+
+    // ── Multiple Story Threads & Timeline Branching / Forking ──────────────
+    [HttpGet("threads/{cardId}")]
+    public async Task<IActionResult> ListThreads(string cardId)
+    {
+        var threads = await _db.GetConversationsForCard(cardId);
+        return Ok(new { ok = true, cardId, count = threads.Count, threads });
+    }
+
+    [HttpPost("threads")]
+    public async Task<IActionResult> CreateThread([FromBody] CreateThreadRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.CardId))
+            return BadRequest(new { ok = false, error = "CardId is required." });
+
+        var card = await _db.GetCard(req.CardId);
+        var convId = await _db.CreateConversationThread(req.CardId.Trim(), req.Title, card);
+        var threads = await _db.GetConversationsForCard(req.CardId.Trim());
+        return Ok(new { ok = true, conversationId = convId, threads });
+    }
+
+    [HttpPost("fork")]
+    public async Task<IActionResult> ForkThread([FromBody] ForkThreadRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.CardId) || req.MessageId <= 0)
+            return BadRequest(new { ok = false, error = "CardId and MessageId are required." });
+
+        var srcConv = string.IsNullOrWhiteSpace(req.ConversationId) ? $"session_{req.CardId}" : req.ConversationId.Trim();
+        var (newConvId, copied) = await _db.ForkConversationAtMessage(srcConv, req.CardId.Trim(), req.MessageId, req.Title);
+        if (string.IsNullOrWhiteSpace(newConvId))
+            return NotFound(new { ok = false, error = "No messages found up to the requested message ID." });
+
+        var threads = await _db.GetConversationsForCard(req.CardId.Trim());
+        return Ok(new
+        {
+            ok = true,
+            conversationId = newConvId,
+            copiedMessages = copied,
+            threads,
+            message = $"Branched new timeline ({copied} messages preserved)!"
+        });
+    }
+
+    [HttpDelete("threads/{conversationId}")]
+    public async Task<IActionResult> DeleteThread(string conversationId)
+    {
+        if (string.IsNullOrWhiteSpace(conversationId) || conversationId.StartsWith("session_", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { ok = false, error = "Main story thread cannot be deleted; use Reset instead." });
+
+        var ok = await _db.DeleteConversationThread(conversationId);
+        return ok ? Ok(new { ok = true }) : NotFound(new { ok = false, error = "Story branch not found." });
+    }
+
+    // ── Non-Destructive Swipe Switching ────────────────────────────────────
+    [HttpPost("swipe")]
+    public async Task<IActionResult> SelectSwipe([FromBody] SelectSwipeRequest req)
+    {
+        if (req.MessageId <= 0)
+            return BadRequest(new { ok = false, error = "MessageId is required." });
+
+        var (ok, content, swipes, activeIndex) = await _db.SelectSwipe(req.MessageId, req.Index);
+        if (!ok)
+            return BadRequest(new { ok = false, error = "Message or swipe index not found." });
+
+        return Ok(new
+        {
+            ok = true,
+            messageId = req.MessageId,
+            content,
+            swipes,
+            activeSwipeIndex = activeIndex
+        });
     }
 
     [HttpPost("reset-all")]
@@ -117,31 +216,35 @@ public class ChatController : ControllerBase
 
         var cardId = string.IsNullOrWhiteSpace(req.CardId) ? "default_card" : req.CardId;
         var convId = string.IsNullOrWhiteSpace(req.ConversationId) ? $"session_{cardId}" : req.ConversationId;
+        var (cleanUserMsg, effectiveDirector) = ExtractInlineOoc(req.Message, req.DirectorNote);
 
-        var ctx = await PrepareTurnContextAsync(convId, cardId, req.Message, saveUserMessage: true, req.MessageUuid);
+        var ctx = await PrepareTurnContextAsync(convId, cardId, cleanUserMsg, saveUserMessage: true, req.MessageUuid, effectiveDirector, req.WritingStyle);
 
         var reply = await _ai.GenerateResponseAsync(
             ctx.SystemPrompt,
-            req.Message,
+            cleanUserMsg,
             ctx.ActiveHistory,
-            SamplingOptions.Default,
+            ctx.Sampling,
             ct,
             ctx.DepthInjection);
 
         if (string.IsNullOrWhiteSpace(reply))
             reply = "I'm right here with you. (Offline standby)";
 
-        var (cleanReply, selfieUrl, msgId, updatedAffect) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, req.Message, reply, req.MessageUuid);
+        var (cleanReply, selfieUrl, msgId, updatedAffect) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
 
         return Ok(new
         {
             ok = true,
             messageId = msgId,
             reply = cleanReply,
+            swipes = new[] { cleanReply },
+            activeSwipeIndex = 0,
             selfieUrl,
             memoriesRecalled = ctx.MemoriesCount,
             loreTriggered = ctx.LoreTriggeredCount,
             rpMode = ctx.RpMode,
+            writingStyle = ctx.WritingStyle,
             affectMood = updatedAffect.PrimaryMood,
             contextTokens = ctx.EstimatedTotalTokens,
             engine = _ai.ActiveEngineName
@@ -165,8 +268,9 @@ public class ChatController : ControllerBase
 
         var cardId = string.IsNullOrWhiteSpace(req.CardId) ? "default_card" : req.CardId;
         var convId = string.IsNullOrWhiteSpace(req.ConversationId) ? $"session_{cardId}" : req.ConversationId;
+        var (cleanUserMsg, effectiveDirector) = ExtractInlineOoc(req.Message, req.DirectorNote);
 
-        var ctx = await PrepareTurnContextAsync(convId, cardId, req.Message, saveUserMessage: true, req.MessageUuid);
+        var ctx = await PrepareTurnContextAsync(convId, cardId, cleanUserMsg, saveUserMessage: true, req.MessageUuid, effectiveDirector, req.WritingStyle);
         var userMsgId = await _db.GetLastMessageId(convId);
 
         await WriteSseEventAsync(new
@@ -176,79 +280,207 @@ public class ChatController : ControllerBase
             memoriesRecalled = ctx.MemoriesCount,
             loreTriggered = ctx.LoreTriggeredCount,
             rpMode = ctx.RpMode,
+            writingStyle = ctx.WritingStyle,
             affectMood = ctx.Affect.PrimaryMood,
             contextTokens = ctx.EstimatedTotalTokens
         }, ct);
 
         var reply = await _ai.StreamResponseAsync(
             ctx.SystemPrompt,
-            req.Message,
+            cleanUserMsg,
             ctx.ActiveHistory,
             async token => await WriteSseEventAsync(new { type = "token", token }, ct),
-            SamplingOptions.Default,
+            ctx.Sampling,
             ct,
             ctx.DepthInjection);
 
         if (string.IsNullOrWhiteSpace(reply))
             reply = "I'm right here with you. (Offline standby)";
 
-        var (cleanReply, selfieUrl, asstMsgId, updatedAffect) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, req.Message, reply, req.MessageUuid);
+        var (cleanReply, selfieUrl, asstMsgId, updatedAffect) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
 
         await WriteSseEventAsync(new
         {
             type = "done",
             messageId = asstMsgId,
             reply = cleanReply,
+            swipes = new[] { cleanReply },
+            activeSwipeIndex = 0,
             selfieUrl,
             memoriesRecalled = ctx.MemoriesCount,
             loreTriggered = ctx.LoreTriggeredCount,
             rpMode = ctx.RpMode,
+            writingStyle = ctx.WritingStyle,
             affectMood = updatedAffect.PrimaryMood,
             contextTokens = ctx.EstimatedTotalTokens,
             engine = _ai.ActiveEngineName
         }, ct);
     }
 
+    /// <summary>
+    /// Non-destructive Regenerate: generates a fresh alternate take and appends it to the last assistant message's
+    /// Swipes list so the user can browse &lt; 1 / N &gt; instead of losing earlier takes.
+    /// </summary>
     [HttpPost("regenerate")]
     public async Task<IActionResult> Regenerate([FromBody] RegenerateRequest req, CancellationToken ct)
     {
         var cardId = string.IsNullOrWhiteSpace(req.CardId) ? "default_card" : req.CardId;
         var convId = string.IsNullOrWhiteSpace(req.ConversationId) ? $"session_{cardId}" : req.ConversationId;
 
-        await _db.DeleteLastAssistantMessage(convId);
         var history = await _db.GetChatMessages(convId, 100);
+        var lastAsst = await _db.GetLastAssistantMessage(convId);
         var lastUser = history.LastOrDefault(m => string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase));
         if (lastUser == null)
             return BadRequest(new { ok = false, error = "No user message to regenerate from." });
 
         var priorHistory = history.Where(m => m.Id < lastUser.Id).ToList();
-        var ctx = await PrepareTurnContextAsync(convId, cardId, lastUser.Content, saveUserMessage: false, null, explicitHistoryOverride: priorHistory);
+        var ctx = await PrepareTurnContextAsync(
+            convId,
+            cardId,
+            lastUser.Content,
+            saveUserMessage: false,
+            null,
+            req.DirectorNote,
+            req.WritingStyle,
+            explicitHistoryOverride: priorHistory);
+
+        var regenSampling = ctx.Sampling with
+        {
+            Temperature = Math.Min(1.25, ctx.Sampling.Temperature + 0.08),
+            TopP = Math.Min(0.98, ctx.Sampling.TopP + 0.02)
+        };
 
         var reply = await _ai.GenerateResponseAsync(
             ctx.SystemPrompt,
             lastUser.Content,
             ctx.ActiveHistory,
-            SamplingOptions.Default with { Temperature = 0.92, TopP = 0.96 },
+            regenSampling,
             ct,
             ctx.DepthInjection);
 
         if (string.IsNullOrWhiteSpace(reply))
             reply = "I'm right here with you. (Offline standby)";
 
-        var (cleanReply, selfieUrl, msgId, updatedAffect) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, lastUser.Content, reply, null);
+        var (cleanReply, selfieUrl, selfiePrompt, updatedAffect) = await ProcessReplySideEffectsAsync(cardId, ctx.Card, lastUser.Content, reply);
 
+        // Append non-destructively onto the last assistant message if it follows lastUser
+        if (lastAsst != null && lastAsst.Id > lastUser.Id)
+        {
+            var (ok, swipes, activeIdx) = await _db.AppendSwipe(lastAsst.Id, cleanReply, selfieUrl);
+            if (!string.IsNullOrEmpty(selfieUrl))
+                await SaveAutoSelfieGalleryAsync(cardId, ctx.Card.Name, selfieUrl, selfiePrompt);
+            return Ok(new
+            {
+                ok,
+                messageId = lastAsst.Id,
+                reply = cleanReply,
+                swipes,
+                activeSwipeIndex = activeIdx,
+                selfieUrl,
+                memoriesRecalled = ctx.MemoriesCount,
+                loreTriggered = ctx.LoreTriggeredCount,
+                rpMode = ctx.RpMode,
+                writingStyle = ctx.WritingStyle,
+                affectMood = updatedAffect.PrimaryMood,
+                engine = _ai.ActiveEngineName
+            });
+        }
+
+        // Otherwise create a brand-new assistant message before saving gallery item
+        await _db.AddMessage(convId, "assistant", cleanReply, null, cardId, selfieUrl);
+        if (!string.IsNullOrEmpty(selfieUrl))
+            await SaveAutoSelfieGalleryAsync(cardId, ctx.Card.Name, selfieUrl, selfiePrompt);
+        var newMsgId = await _db.GetLastMessageId(convId);
         return Ok(new
         {
             ok = true,
-            messageId = msgId,
+            messageId = newMsgId,
             reply = cleanReply,
+            swipes = new[] { cleanReply },
+            activeSwipeIndex = 0,
             selfieUrl,
             memoriesRecalled = ctx.MemoriesCount,
             loreTriggered = ctx.LoreTriggeredCount,
             rpMode = ctx.RpMode,
+            writingStyle = ctx.WritingStyle,
             affectMood = updatedAffect.PrimaryMood,
             engine = _ai.ActiveEngineName
         });
+    }
+
+    /// <summary>
+    /// Seamlessly continues narration from the last assistant message without repeating earlier lines,
+    /// appending the continuation directly onto the active swipe in 64-bit .hmb.
+    /// </summary>
+    [HttpPost("continue")]
+    public async Task<IActionResult> ContinueNarration([FromBody] ContinueRequest req, CancellationToken ct)
+    {
+        var cardId = string.IsNullOrWhiteSpace(req.CardId) ? "default_card" : req.CardId;
+        var convId = string.IsNullOrWhiteSpace(req.ConversationId) ? $"session_{cardId}" : req.ConversationId;
+
+        var history = await _db.GetChatMessages(convId, 100);
+        var lastAsst = await _db.GetLastAssistantMessage(convId);
+        if (lastAsst == null)
+            return BadRequest(new { ok = false, error = "No companion message to continue from." });
+
+        var continuePrompt = "[Continue seamlessly right where your previous message ended. Advance the scene or dialogue naturally without repeating what you already wrote.]";
+        var ctx = await PrepareTurnContextAsync(
+            convId,
+            cardId,
+            continuePrompt,
+            saveUserMessage: false,
+            null,
+            req.DirectorNote,
+            req.WritingStyle,
+            explicitHistoryOverride: history);
+
+        var continuationRaw = await _ai.GenerateResponseAsync(
+            ctx.SystemPrompt,
+            continuePrompt,
+            ctx.ActiveHistory,
+            ctx.Sampling,
+            ct,
+            ctx.DepthInjection);
+
+        if (string.IsNullOrWhiteSpace(continuationRaw) || continuationRaw.Contains("Offline standby", StringComparison.OrdinalIgnoreCase))
+            return StatusCode(503, new { ok = false, error = "Local engine is offline; cannot continue narration." });
+
+        var (cleanCont, _, _, updatedAffect) = await ProcessReplySideEffectsAsync(cardId, ctx.Card, lastAsst.Content, continuationRaw);
+        var merged = $"{lastAsst.Content.TrimEnd()}\n\n{cleanCont.TrimStart()}";
+        await _db.UpdateMessage(lastAsst.Id, merged);
+
+        return Ok(new
+        {
+            ok = true,
+            messageId = lastAsst.Id,
+            reply = merged,
+            appended = cleanCont,
+            affectMood = updatedAffect.PrimaryMood,
+            engine = _ai.ActiveEngineName
+        });
+    }
+
+    private static (string CleanMessage, string? EffectiveDirectorNote) ExtractInlineOoc(string rawMessage, string? explicitDirector)
+    {
+        var notes = new List<string>();
+        if (!string.IsNullOrWhiteSpace(explicitDirector))
+            notes.Add(explicitDirector.Trim());
+
+        var cleaned = rawMessage;
+        var matches = InlineOocRegex.Matches(rawMessage);
+        if (matches.Count > 0)
+        {
+            foreach (Match m in matches)
+            {
+                var n = m.Groups[1].Value.Trim();
+                if (!string.IsNullOrWhiteSpace(n)) notes.Add(n);
+            }
+            var stripped = InlineOocRegex.Replace(rawMessage, "").Trim();
+            if (!string.IsNullOrWhiteSpace(stripped))
+                cleaned = stripped;
+        }
+
+        return (cleaned, notes.Count > 0 ? string.Join(" ", notes) : null);
     }
 
     private sealed record TurnContext(
@@ -256,9 +488,11 @@ public class ChatController : ControllerBase
         string SystemPrompt,
         DepthInjection? DepthInjection,
         List<ChatMessageRecord> ActiveHistory,
+        SamplingOptions Sampling,
         int MemoriesCount,
         int LoreTriggeredCount,
         string RpMode,
+        string WritingStyle,
         AffectState Affect,
         int EstimatedTotalTokens);
 
@@ -268,15 +502,17 @@ public class ChatController : ControllerBase
         string userMessage,
         bool saveUserMessage,
         string? messageUuid,
+        string? directorNote = null,
+        string? writingStyleOverride = null,
         List<ChatMessageRecord>? explicitHistoryOverride = null)
     {
         var allHistory = explicitHistoryOverride ?? await _db.GetChatMessages(convId, 100);
         if (allHistory.Count == 0 && explicitHistoryOverride == null)
         {
             var existingCard = await _db.GetCard(cardId);
-            if (existingCard != null && !string.IsNullOrWhiteSpace(existingCard.FirstMsg))
+            if (existingCard != null)
             {
-                await _db.AddMessage(convId, "assistant", existingCard.FirstMsg, null, cardId);
+                await _db.SeedOpeningGreetingIfEmpty(convId, existingCard);
                 allHistory = await _db.GetChatMessages(convId, 100);
             }
         }
@@ -297,6 +533,12 @@ public class ChatController : ControllerBase
         };
 
         var rpConfig = await _db.GetRoleplayConfig(cardId, card);
+        var effectiveStyle = !string.IsNullOrWhiteSpace(writingStyleOverride)
+            ? WritingStyles.Normalize(writingStyleOverride)
+            : rpConfig.WritingStyle;
+        rpConfig.WritingStyle = effectiveStyle;
+        var sampling = WritingStyles.GetSampling(effectiveStyle);
+
         var userProfile = await _db.GetUserProfile();
         var xp = await _db.GetRelationshipXp(cardId);
         var progress = RelationshipEngine.ResolveProgress(rpConfig.Mode, xp, rpConfig.RelationshipStageOverride);
@@ -319,7 +561,7 @@ public class ChatController : ControllerBase
         // Persistent rolling Chapter Chronicle from earlier scenes
         var chronicle = await _db.GetChapterChronicle(cardId);
 
-        // Dynamic Scene & Environment (never force living room / denim cutoffs onto Fantasy RPG or CardPure!)
+        // Dynamic Scene & Environment
         var savedOutfit = await _db.GetSetting($"outfit_{cardId}") ?? await _db.GetSetting($"wardrobe_{cardId}");
         var activeMood = await _db.GetSetting($"mood_{cardId}") ?? "CozyCaring";
         var envState = new EnvironmentState
@@ -353,19 +595,30 @@ public class ChatController : ControllerBase
             chronicle.RollingSummary,
             triggeredLore);
 
-        var depthInjection = !string.IsNullOrWhiteSpace(built.DepthGuidance)
-            ? new DepthInjection(built.DepthGuidance, built.DepthFromEnd)
+        // Merge optional Director Whisper (OOC) into immediate Depth injection without polluting dialogue
+        string? combinedDepth = built.DepthGuidance;
+        int effectiveDepth = built.DepthFromEnd;
+        if (!string.IsNullOrWhiteSpace(directorNote))
+        {
+            var effUser = string.IsNullOrWhiteSpace(userProfile.UserName) ? "User" : userProfile.UserName;
+            var dirBlock = $"[DIRECTOR WHISPER (OOC) — FOLLOW IN THIS NEXT REPLY WITHOUT MENTIONING THIS NOTE]\n{SanctuaryPromptBuilder.ParseMacros(directorNote.Trim(), card.Name, effUser)}";
+            combinedDepth = string.IsNullOrWhiteSpace(combinedDepth) ? dirBlock : $"{combinedDepth}\n\n{dirBlock}";
+            effectiveDepth = Math.Min(effectiveDepth, 1);
+        }
+
+        var depthInjection = !string.IsNullOrWhiteSpace(combinedDepth)
+            ? new DepthInjection(combinedDepth, effectiveDepth)
             : null;
 
-        // Token-budgeted history packing (no blind 20-message cutoff!)
+        // Token-budgeted history packing
         var packed = StoryContinuityEngine.PackHistoryToBudget(
             allHistory,
             built.SystemPrompt,
-            built.DepthGuidance,
+            combinedDepth,
             userMessage,
             rpConfig.ContextBudgetTokens);
 
-        // Background non-blocking HMB Chapter Chronicle distillation when old turns overflow the active context window
+        // Background non-blocking HMB Chapter Chronicle distillation when old turns overflow
         if (rpConfig.AutoSummarize && packed.OverflowMessages.Count >= 4)
         {
             var unsummarizedOverflow = packed.OverflowMessages
@@ -391,27 +644,26 @@ public class ChatController : ControllerBase
             built.SystemPrompt,
             depthInjection,
             packed.ActiveHistory,
+            sampling,
             memories.Count,
             triggeredLore.Count,
             rpConfig.Mode,
+            effectiveStyle,
             currentAffect,
             packed.EstimatedPromptTokens + packed.EstimatedHistoryTokens);
     }
 
-    private async Task<(string CleanReply, string? SelfieUrl, int MessageId, AffectState UpdatedAffect)> FinalizeAssistantTurnAsync(
-        string convId,
+    private async Task<(string CleanReply, string? SelfieUrl, string? SelfiePrompt, AffectState UpdatedAffect)> ProcessReplySideEffectsAsync(
         string cardId,
         CharacterCard card,
         string userMessage,
-        string rawReply,
-        string? messageUuid)
+        string rawReply)
     {
         var cleanReply = SmartSelfieEngine.StripSelfieTags(rawReply);
 
         var memEngine = new PartnerMemoryEngine(_db);
         (cleanReply, _) = await memEngine.CommitRememberTagsAsync(cardId, cleanReply);
 
-        // Extract optional [SCENE: location | outfit | activity] updates cleanly into .hmb state
         SceneTagUpdate? sceneUpdate;
         (cleanReply, sceneUpdate) = AffectEngine.ExtractSceneTag(cleanReply);
         if (sceneUpdate != null)
@@ -425,7 +677,6 @@ public class ChatController : ControllerBase
                 await _db.SetSetting($"outfit_{cardId}", sceneUpdate.Outfit);
         }
 
-        // Update live PAD emotional affect from the assistant's reply
         var affect = AffectEngine.EvolveAffect(await _db.GetAffectState(cardId), cardId, userMessage, cleanReply);
         await _db.SaveAffectState(affect);
 
@@ -443,21 +694,35 @@ public class ChatController : ControllerBase
             }
         }
 
-        // Write chat message before gallery entry so live cross-device polls never race reconciliation
+        return (cleanReply, triggerSelfieUrl, triggerSelfiePrompt, affect);
+    }
+
+    private Task SaveAutoSelfieGalleryAsync(string cardId, string cardName, string selfieUrl, string? selfiePrompt) =>
+        _db.SaveGalleryItem(new GalleryItem
+        {
+            Id = Guid.NewGuid().ToString(),
+            CardId = cardId,
+            ImageUrl = selfieUrl,
+            Prompt = selfiePrompt ?? "",
+            Caption = $"Surprise Selfie from {cardName} ❤️",
+            IsFavorite = false
+        });
+
+    private async Task<(string CleanReply, string? SelfieUrl, int MessageId, AffectState UpdatedAffect)> FinalizeAssistantTurnAsync(
+        string convId,
+        string cardId,
+        CharacterCard card,
+        string userMessage,
+        string rawReply,
+        string? messageUuid)
+    {
+        var (cleanReply, triggerSelfieUrl, triggerSelfiePrompt, affect) = await ProcessReplySideEffectsAsync(cardId, card, userMessage, rawReply);
+
+        // Write chat message BEFORE gallery entry so live cross-device polls never race reconciliation
         var asstUuid = !string.IsNullOrEmpty(messageUuid) ? $"asst_{messageUuid}" : null;
         await _db.AddMessage(convId, "assistant", cleanReply, asstUuid, cardId, triggerSelfieUrl);
         if (!string.IsNullOrEmpty(triggerSelfieUrl))
-        {
-            await _db.SaveGalleryItem(new GalleryItem
-            {
-                Id = Guid.NewGuid().ToString(),
-                CardId = cardId,
-                ImageUrl = triggerSelfieUrl,
-                Prompt = triggerSelfiePrompt ?? "",
-                Caption = $"Surprise Selfie from {card.Name} ❤️",
-                IsFavorite = false
-            });
-        }
+            await SaveAutoSelfieGalleryAsync(cardId, card.Name, triggerSelfieUrl, triggerSelfiePrompt);
         await _db.AddRelationshipXp(cardId, 5);
         var msgId = await _db.GetLastMessageId(convId);
 

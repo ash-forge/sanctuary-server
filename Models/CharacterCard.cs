@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace SanctuaryServer.Models;
 
@@ -11,6 +12,7 @@ public class CharacterCard
     public string Personality { get; set; } = "";
     public string Scenario { get; set; } = "";
     public string FirstMsg { get; set; } = "";
+    public List<string> AlternateGreetings { get; set; } = new();
     public string SystemPrompt { get; set; } = "";
     public string MesExample { get; set; } = "";
     public string PostHistoryInstructions { get; set; } = "";
