@@ -112,7 +112,9 @@ public class PartnerController : ControllerBase
             });
         }
 
-        // Save to 64-bit HMB Gallery partition so it appears in Moments & Android app
+        // Save to 64-bit HMB Gallery partition AND Chat History so Web UI & Android stay 100% synced
+        var replyText = "Here's a selfie for you babe! ❤️";
+        var convId = $"session_{cardId}";
         var galleryItem = new GalleryItem
         {
             Id = Guid.NewGuid().ToString(),
@@ -123,13 +125,16 @@ public class PartnerController : ControllerBase
             IsFavorite = true
         };
         await _db.SaveGalleryItem(galleryItem);
+        await _db.AddMessage(convId, "assistant", replyText, null, cardId, selfieUrl);
         await _db.AddRelationshipXp(cardId, 15);
+        var msgId = await _db.GetLastMessageId(convId);
 
         return Ok(new
         {
             ok = true,
+            messageId = msgId,
             url = selfieUrl,
-            message = "Here's a selfie for you babe! ❤️"
+            message = replyText
         });
     }
 
@@ -137,13 +142,19 @@ public class PartnerController : ControllerBase
     public async Task<IActionResult> SendGift([FromBody] SendGiftDto dto)
     {
         var cardId = string.IsNullOrWhiteSpace(dto.CardId) ? "default_card" : dto.CardId;
+        var card = await _db.GetCard(cardId) ?? new CharacterCard { Id = cardId, Name = "Riley Jensen" };
         var gift = string.IsNullOrWhiteSpace(dto.GiftName) ? "Flowers" : dto.GiftName;
+        var convId = $"session_{cardId}";
+        var reply = $"Aww, thank you so much for the {gift}! You're the best, babe. ❤️";
+
+        await _db.AddMessage(convId, "user", $"*Gives {card.Name} {gift}*", null, cardId);
+        await _db.AddMessage(convId, "assistant", reply, null, cardId);
         await _db.AddRelationshipXp(cardId, 25);
 
         return Ok(new
         {
             ok = true,
-            reply = $"Aww, thank you so much for the {gift}! You're the best, babe. ❤️"
+            reply
         });
     }
 

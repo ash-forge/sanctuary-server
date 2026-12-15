@@ -7,6 +7,9 @@ let activeAudioEl = null;
 let currentFilter = 'all';
 let rosterArchetypeFilter = 'all';
 let userProfileCache = null;
+let isChatStreaming = false;
+let lastChatSyncSig = '';
+let lastGallerySyncSig = '';
 
 // ── Toast & Universal Inline Modals (zero alert/confirm/prompt) ────────────
 function showToast(message, type = 'info', durationMs = 3400) {
@@ -227,7 +230,38 @@ document.addEventListener('DOMContentLoaded', async () => {
         await loadFantasyMatrix();
     }
     await checkHealth();
+    startCrossDeviceSync();
 });
+
+function startCrossDeviceSync() {
+    setInterval(async () => {
+        if (document.hidden || vaultState.isLocked || isChatStreaming || !activeCard) return;
+        try {
+            if (activeTab === 'chat') {
+                const resp = await fetch(`/api/chat/history/session_${encodeURIComponent(activeCard.id)}`);
+                if (resp.status === 423) { showVaultLockOverlay(); return; }
+                if (!resp.ok) return;
+                const list = await resp.json();
+                const sig = JSON.stringify((list || []).map(m => [m.id, m.role, m.content, m.imageUrl]));
+                if (sig !== lastChatSyncSig && lastChatSyncSig !== '') {
+                    lastChatSyncSig = sig;
+                    renderChatList(list);
+                } else if (lastChatSyncSig === '') {
+                    lastChatSyncSig = sig;
+                }
+            } else if (activeTab === 'moments') {
+                const galResp = await fetch(`/api/partner/gallery/${encodeURIComponent(activeCard.id)}`);
+                if (!galResp.ok) return;
+                const gallery = await galResp.json();
+                const sig = JSON.stringify((gallery || []).map(g => [g.id, g.imageUrl]));
+                if (sig !== lastGallerySyncSig) {
+                    lastGallerySyncSig = sig;
+                    await loadMoments();
+                }
+            }
+        } catch {}
+    }, 3500);
+}
 
 function setupNavigation() {
     document.querySelectorAll('.nav-item[data-tab]').forEach(btn => {
@@ -649,6 +683,25 @@ function updateActiveCompanionHeader() {
 }
 
 // ── Chat History, SSE Streaming & Message Actions ──────────────────────────
+function renderChatList(list) {
+    const history = document.getElementById('messageHistory');
+    if (!history) return;
+    history.innerHTML = '';
+    if (!list || list.length === 0) {
+        renderAssistantMessage(activeCard?.firstMsg || `Hey! I'm right here with you. What's on your mind? ❤️`, null, null, false);
+    } else {
+        list.forEach((msg, idx) => {
+            const isLast = idx === list.length - 1;
+            if (msg.role === 'user') {
+                renderUserMessage(msg.content, msg.id);
+            } else {
+                renderAssistantMessage(msg.content, msg.imageUrl, msg.id, isLast);
+            }
+        });
+    }
+    history.scrollTop = history.scrollHeight;
+}
+
 async function loadChatHistory() {
     if (!activeCard) return;
     const history = document.getElementById('messageHistory');
@@ -658,21 +711,8 @@ async function loadChatHistory() {
         const resp = await fetch(`/api/chat/history/session_${encodeURIComponent(activeCard.id)}`);
         if (resp.status === 423) { showVaultLockOverlay(); return; }
         const list = await resp.json();
-        history.innerHTML = '';
-
-        if (!list || list.length === 0) {
-            renderAssistantMessage(activeCard.firstMsg || `Hey! I'm right here with you. What's on your mind? ❤️`, null, null, false);
-        } else {
-            list.forEach((msg, idx) => {
-                const isLast = idx === list.length - 1;
-                if (msg.role === 'user') {
-                    renderUserMessage(msg.content, msg.id);
-                } else {
-                    renderAssistantMessage(msg.content, msg.imageUrl, msg.id, isLast);
-                }
-            });
-        }
-        history.scrollTop = history.scrollHeight;
+        lastChatSyncSig = JSON.stringify((list || []).map(m => [m.id, m.role, m.content, m.imageUrl]));
+        renderChatList(list);
     } catch {
         history.innerHTML = '<div style="color:var(--text-muted); font-size:13px; text-align:center; padding:20px;">Standby. Ready to chat privately on your hardware.</div>';
     }
@@ -825,6 +865,7 @@ async function sendMessage() {
     input.value = '';
     input.style.height = 'auto';
     if (sendBtn) sendBtn.disabled = true;
+    isChatStreaming = true;
 
     const history = document.getElementById('messageHistory');
     const streamDiv = document.createElement('div');
@@ -907,7 +948,15 @@ async function sendMessage() {
             showToast('Chat error: ' + err2.message, 'error');
         }
     } finally {
+        isChatStreaming = false;
         if (sendBtn) sendBtn.disabled = false;
+        try {
+            const syncResp = await fetch(`/api/chat/history/session_${encodeURIComponent(activeCard.id)}`);
+            if (syncResp.ok) {
+                const synced = await syncResp.json();
+                lastChatSyncSig = JSON.stringify((synced || []).map(m => [m.id, m.role, m.content, m.imageUrl]));
+            }
+        } catch {}
     }
 }
 
@@ -1067,8 +1116,9 @@ async function triggerInstantSelfie() {
         const data = await resp.json();
         if (resp.ok && data.ok && data.url) {
             switchTab('chat');
-            renderAssistantMessage(data.message || "Here's a selfie for you! ❤️", data.url);
-            showToast('Selfie saved to Private Moments!', 'success');
+            await loadChatHistory();
+            lastGallerySyncSig = '';
+            showToast('Selfie saved to Chat & Private Moments!', 'success');
         } else {
             showToast(data.error || `Portrait generation failed (HTTP ${resp.status})`, 'error', 5000);
         }
@@ -1305,9 +1355,8 @@ async function sendGift(giftName) {
         });
         if (resp.status === 423) { showVaultLockOverlay(); return; }
         const data = await resp.json();
-        document.querySelector('[data-tab="chat"]')?.click();
-        renderUserMessage(`*Gives ${activeCard.name} ${giftName}*`);
-        renderAssistantMessage(data.reply, null);
+        switchTab('chat');
+        await loadChatHistory();
         showToast(`Sent ${giftName} to ${activeCard.name}!`, 'success');
     } catch (e) {
         showToast('Gift error: ' + e.message, 'error');

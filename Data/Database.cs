@@ -631,7 +631,10 @@ public class Database
         var list = Vault.Query(r => r.Category == CatGallery)
             .OrderByDescending(r => r.TimestampUs)
             .Select(r => TryDeserialize<Models.GalleryItem>(r.TextContent))
-            .Where(g => g != null && g.CardId == cardId)
+            .Where(g => g != null
+                && g.CardId == cardId
+                && !string.IsNullOrWhiteSpace(g.ImageUrl)
+                && !g.ImageUrl.EndsWith("/default_partner_portrait.png", StringComparison.OrdinalIgnoreCase))
             .Cast<Models.GalleryItem>()
             .ToList();
         return Task.FromResult(list);
