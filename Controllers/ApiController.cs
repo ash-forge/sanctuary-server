@@ -59,13 +59,26 @@ public class ApiController : ControllerBase
             llm = new
             {
                 healthy = llm.Healthy,
+                installed = llm.Installed,
+                canStart = !llm.Healthy && llm.Installed,
+                managed = llm.Managed,
                 engine = llm.Engine,
                 endpoint = llm.Endpoint,
                 activeModel = llm.ActiveModel,
                 hardwareBackend = llm.HardwareBackend,
-                supportsHotSwap = llm.SupportsHotSwap
+                supportsHotSwap = llm.SupportsHotSwap,
+                downloadUrl = "https://github.com/ssfdre38/haven-cpp/releases"
             },
-            diffusion = new { available = diff.Available, engine = diff.Engine, endpoint = diff.Endpoint },
+            diffusion = new
+            {
+                available = diff.Available,
+                installed = diff.Installed,
+                canStart = !diff.Available && diff.Installed,
+                managed = diff.Managed,
+                engine = diff.Engine,
+                endpoint = diff.Endpoint,
+                downloadUrl = "https://github.com/ssfdre38/haven-diffusion-cpp/releases"
+            },
             voice = new { offlineOnly = voice.OfflineOnly, engine = voice.ActiveEngine, available = voice.Available, endpoint = voice.Endpoint },
             hmb = new
             {
@@ -86,6 +99,59 @@ public class ApiController : ControllerBase
     {
         var port = await _db.GetSetting("ServerPort", "5200");
         return Ok(new { port });
+    }
+
+    // ── On-Demand Local Sovereign Engine Control (haven-cpp & haven-diffusion) ──
+    [HttpPost("engines/{engine}/start")]
+    public async Task<IActionResult> StartLocalEngine(string engine, System.Threading.CancellationToken ct)
+    {
+        var key = (engine ?? "").Trim().ToLowerInvariant();
+        SanctuaryEngineActionResult result = key switch
+        {
+            "llm" or "haven-cpp" or "haven_cpp" or "haven-server" => await _ai.StartHavenCppOnDemandAsync(ct),
+            "diffusion" or "haven-diffusion" or "haven_diffusion" or "haven-diff-server" => await _sd.StartHavenDiffusionOnDemandAsync(ct),
+            _ => new SanctuaryEngineActionResult(false, false, false, false, false, key, "", null,
+                $"Unknown engine '{engine}'. Expected 'llm' (haven-cpp) or 'diffusion' (haven-diffusion).")
+        };
+
+        var statusCode = result.Ok ? 200 : (!result.Installed && key is "llm" or "haven-cpp" or "haven_cpp" or "haven-server" or "diffusion" or "haven-diffusion" or "haven_diffusion" or "haven-diff-server" ? 404 : 400);
+        return StatusCode(statusCode, new
+        {
+            ok = result.Ok,
+            online = result.Online,
+            installed = result.Installed,
+            alreadyRunning = result.AlreadyRunning,
+            managed = result.Managed,
+            engine = result.Engine,
+            endpoint = result.Endpoint,
+            message = result.Message,
+            error = result.Ok ? null : result.Message
+        });
+    }
+
+    [HttpPost("engines/{engine}/stop")]
+    public IActionResult StopLocalEngine(string engine)
+    {
+        var key = (engine ?? "").Trim().ToLowerInvariant();
+        SanctuaryEngineActionResult result = key switch
+        {
+            "llm" or "haven-cpp" or "haven_cpp" or "haven-server" => _ai.StopManagedHavenCpp(),
+            "diffusion" or "haven-diffusion" or "haven_diffusion" or "haven-diff-server" => _sd.StopManagedHavenDiffusion(),
+            _ => new SanctuaryEngineActionResult(false, false, false, false, false, key, "", null,
+                $"Unknown engine '{engine}'. Expected 'llm' (haven-cpp) or 'diffusion' (haven-diffusion).")
+        };
+
+        return StatusCode(result.Ok ? 200 : 409, new
+        {
+            ok = result.Ok,
+            online = result.Online,
+            installed = result.Installed,
+            managed = result.Managed,
+            engine = result.Engine,
+            endpoint = result.Endpoint,
+            message = result.Message,
+            error = result.Ok ? null : result.Message
+        });
     }
 
     [HttpGet("cards")]

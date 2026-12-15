@@ -2295,27 +2295,48 @@ async function checkHealth() {
         const data = await resp.json();
         const box = document.getElementById('statusBox');
         if (box) {
-            const llmOk = data.llm?.healthy;
-            const diffOk = data.diffusion?.available;
-            const voiceOk = data.voice?.available;
+            const llmOk = !!data.llm?.healthy;
+            const llmCanStart = !!data.llm?.canStart;
+            const llmInstalled = !!data.llm?.installed;
+            const llmManaged = !!data.llm?.managed;
+            const diffOk = !!data.diffusion?.available;
+            const diffCanStart = !!data.diffusion?.canStart;
+            const diffInstalled = !!data.diffusion?.installed;
+            const diffManaged = !!data.diffusion?.managed;
+            const voiceOk = !!data.voice?.available;
+
+            const llmActionHtml = llmOk
+                ? (llmManaged ? `<div style="margin-top:8px;"><button class="btn btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="controlSanctuaryEngine('llm','stop',this,'haven.cpp')">⏹ Stop haven.cpp</button></div>` : '')
+                : llmCanStart
+                    ? `<div style="margin-top:8px;"><button class="btn btn-primary" style="padding:5px 12px;font-size:12px;" onclick="controlSanctuaryEngine('llm','start',this,'haven.cpp')">▶ Start haven.cpp</button></div>`
+                    : `<div style="margin-top:8px;"><a class="btn btn-outline" style="padding:4px 10px;font-size:11.5px;text-decoration:none;" href="${escapeHtml(data.llm?.downloadUrl || 'https://github.com/ssfdre38/haven-cpp/releases')}" target="_blank" rel="noopener noreferrer">⬇ Get haven.cpp ↗</a></div>`;
+
+            const diffActionHtml = diffOk
+                ? (diffManaged ? `<div style="margin-top:8px;"><button class="btn btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="controlSanctuaryEngine('diffusion','stop',this,'haven-diffusion')">⏹ Stop haven-diffusion</button></div>` : '')
+                : diffCanStart
+                    ? `<div style="margin-top:8px;"><button class="btn btn-primary" style="padding:5px 12px;font-size:12px;" onclick="controlSanctuaryEngine('diffusion','start',this,'haven-diffusion')">▶ Start haven-diffusion</button></div>`
+                    : `<div style="margin-top:8px;"><a class="btn btn-outline" style="padding:4px 10px;font-size:11.5px;text-decoration:none;" href="${escapeHtml(data.diffusion?.downloadUrl || 'https://github.com/ssfdre38/haven-diffusion-cpp/releases')}" target="_blank" rel="noopener noreferrer">⬇ Get haven-diffusion ↗</a></div>`;
+
             box.innerHTML = `
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
                     <div>
                         <div style="font-size:16px; font-weight:800; color:#fff;">🏛️ ${escapeHtml(data.app || 'Project Sanctuary Server')}</div>
-                        <div style="font-size:12px; color:#34d399; font-weight:600;">🛡️ ${escapeHtml(data.privacy || '100%-local-zero-telemetry')} · v${escapeHtml(data.version || '2.0.0')}</div>
+                        <div style="font-size:12px; color:#34d399; font-weight:600;">🛡️ ${escapeHtml(data.privacy || '100%-local-zero-telemetry')} · v${escapeHtml(data.version || '2.1.0')}</div>
                     </div>
                     <span style="font-size:11px; color:var(--text-muted);">${escapeHtml(data.timestamp || '')}</span>
                 </div>
                 <div class="status-grid">
                     <div class="status-tile">
                         <div class="status-tile-label">LLM Runtime</div>
-                        <div class="status-tile-val" style="color:${llmOk ? '#34d399' : '#fbbf24'};">${llmOk ? '🟢 ' + escapeHtml(data.llm.engine) : '🟡 Standby'}</div>
-                        <div class="status-tile-sub">${escapeHtml(data.llm?.activeModel || data.llm?.endpoint || 'Start haven-cpp or load GGUF')}</div>
+                        <div class="status-tile-val" style="color:${llmOk ? '#34d399' : '#fbbf24'};">${llmOk ? '🟢 ' + escapeHtml(data.llm.engine) : (llmInstalled ? '🟡 Offline (Installed)' : '⚪ Not Installed')}</div>
+                        <div class="status-tile-sub">${escapeHtml(data.llm?.activeModel || data.llm?.endpoint || 'haven-cpp :11436')}</div>
+                        ${llmActionHtml}
                     </div>
                     <div class="status-tile">
                         <div class="status-tile-label">Diffusion / Selfies</div>
-                        <div class="status-tile-val" style="color:${diffOk ? '#34d399' : '#fbbf24'};">${diffOk ? '🟢 ' + escapeHtml(data.diffusion.engine) : '🟡 Standby'}</div>
+                        <div class="status-tile-val" style="color:${diffOk ? '#34d399' : '#fbbf24'};">${diffOk ? '🟢 ' + escapeHtml(data.diffusion.engine) : (diffInstalled ? '🟡 Offline (Installed)' : '⚪ Not Installed')}</div>
                         <div class="status-tile-sub">${escapeHtml(data.diffusion?.endpoint || 'haven-diff-server :1235')}</div>
+                        ${diffActionHtml}
                     </div>
                     <div class="status-tile">
                         <div class="status-tile-label">Offline Voice TTS</div>
@@ -2356,8 +2377,67 @@ async function checkHealth() {
         if (hmbSub && data.hmb) {
             hmbSub.textContent = `HMB64 · ${data.hmb.totalRecords} rec · ${(data.hmb.binaryBytes / 1024).toFixed(1)} KB`;
         }
+
+        // Quick-start buttons in the left roster sidebar when haven-cpp or haven-diffusion is installed & offline
+        const quickBox = document.getElementById('rosterEngineQuickActions');
+        if (quickBox) {
+            const btns = [];
+            if (!data.llm?.healthy && data.llm?.canStart) {
+                btns.push(`<button class="btn btn-primary" style="width:100%;padding:6px 10px;font-size:11.5px;" onclick="controlSanctuaryEngine('llm','start',this,'haven.cpp')">▶ Start haven.cpp</button>`);
+            }
+            if (!data.diffusion?.available && data.diffusion?.canStart) {
+                btns.push(`<button class="btn btn-outline" style="width:100%;padding:6px 10px;font-size:11.5px;border-color:rgba(167,139,250,0.45);" onclick="controlSanctuaryEngine('diffusion','start',this,'haven-diffusion')">▶ Start haven-diffusion</button>`);
+            }
+            quickBox.style.display = btns.length ? 'flex' : 'none';
+            quickBox.innerHTML = btns.join('');
+        }
+
+        // Diffusion Studio banner when haven-diff-server is offline
+        const diffBanner = document.getElementById('diffusionEngineBanner');
+        if (diffBanner) {
+            if (data.diffusion?.available) {
+                diffBanner.style.display = 'none';
+                diffBanner.innerHTML = '';
+            } else {
+                diffBanner.style.display = '';
+                diffBanner.innerHTML = data.diffusion?.canStart
+                    ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                           <div><strong>🎨 haven-diffusion (:1235) is offline</strong><div style="font-size:12px;color:var(--text-muted);margin-top:2px;">Local binary detected — turn it on in 1 click to render live scenes &amp; portraits.</div></div>
+                           <button class="btn btn-primary" onclick="controlSanctuaryEngine('diffusion','start',this,'haven-diffusion')">▶ Start haven-diffusion</button>
+                       </div>`
+                    : `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                           <div><strong>🎨 haven-diffusion (:1235) not detected</strong><div style="font-size:12px;color:var(--text-muted);margin-top:2px;">Install <code>haven-diff-server</code> into <code>~/HavenSuite/bin</code> or your PATH for local Diffusion rendering.</div></div>
+                           <a class="btn btn-outline" style="text-decoration:none;" href="${escapeHtml(data.diffusion?.downloadUrl || 'https://github.com/ssfdre38/haven-diffusion-cpp/releases')}" target="_blank" rel="noopener noreferrer">⬇ Get haven-diffusion ↗</a>
+                       </div>`;
+            }
+        }
     } catch (e) {
         console.error(e);
+    }
+}
+
+async function controlSanctuaryEngine(engineKey, action, btn, label) {
+    const orig = btn ? btn.textContent : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = action === 'start' ? `⏳ Starting ${label}…` : `⏳ Stopping ${label}…`;
+    }
+    try {
+        const resp = await fetch(`/api/engines/${encodeURIComponent(engineKey)}/${action}`, { method: 'POST' });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok) {
+            throw new Error(data.error || data.message || `HTTP ${resp.status}`);
+        }
+        if (typeof showToast === 'function') showToast(data.message || `${label} ${action} complete`, 'success');
+        await checkHealth();
+        if (engineKey === 'llm' && typeof loadLocalLlmModels === 'function') await loadLocalLlmModels();
+        if (engineKey === 'diffusion' && typeof loadInstalledLoras === 'function') await loadInstalledLoras();
+    } catch (err) {
+        if (typeof showToast === 'function') showToast(`Could not ${action} ${label}: ${err.message}`, 'error');
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = orig;
+        }
     }
 }
 

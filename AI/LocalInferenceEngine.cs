@@ -19,7 +19,21 @@ public sealed record LlmDiagnostics(
     string Endpoint,
     string? ActiveModel,
     string? HardwareBackend = null,
-    bool SupportsHotSwap = false);
+    bool SupportsHotSwap = false,
+    bool Installed = false,
+    bool Managed = false,
+    string? BinaryPath = null);
+
+public sealed record SanctuaryEngineActionResult(
+    bool Ok,
+    bool Online,
+    bool Installed,
+    bool AlreadyRunning,
+    bool Managed,
+    string Engine,
+    string Endpoint,
+    string? BinaryPath,
+    string Message);
 
 public sealed record ModelSwitchResult(
     bool Ok,
@@ -54,9 +68,19 @@ public sealed record SamplingOptions(
 public class LocalInferenceEngine
 {
     private Process? _sidecarProcess;
+    private Process? _onDemandHavenProcess;
+    private readonly SemaphoreSlim _launchGate = new(1, 1);
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(300) };
     private readonly HttpClient _probeHttp = new() { Timeout = TimeSpan.FromMilliseconds(1800) };
     private readonly IConfiguration _config;
+
+    public bool IsManagedProcessRunning => IsProcessAlive(_onDemandHavenProcess) || IsProcessAlive(_sidecarProcess);
+
+    private static bool IsProcessAlive(Process? p)
+    {
+        if (p == null) return false;
+        try { return !p.HasExited; } catch { return false; }
+    }
 
     public string Host { get; }
     public int SidecarPort { get; }
@@ -354,16 +378,23 @@ public class LocalInferenceEngine
 
     public async Task<LlmDiagnostics> GetDiagnosticsAsync(CancellationToken ct = default)
     {
+        var binPath = FindHavenCppBinary();
+        var installed = !string.IsNullOrEmpty(binPath);
+        var managed = IsManagedProcessRunning;
+
         var active = await ResolveActiveBackendAsync(ct);
         if (active == null)
         {
             return new LlmDiagnostics(
                 false,
                 "offline_standby",
-                "none",
+                HavenCppUrl,
                 ActiveModelPath != null ? Path.GetFileName(ActiveModelPath) : null,
                 null,
-                false);
+                false,
+                installed,
+                managed,
+                binPath);
         }
 
         ActiveEngineName = active.Value.Engine;
@@ -377,7 +408,165 @@ public class LocalInferenceEngine
             active.Value.BaseUrl,
             modelName,
             active.Value.HardwareBackend,
-            active.Value.SupportsHotSwap);
+            active.Value.SupportsHotSwap,
+            installed,
+            managed,
+            binPath);
+    }
+
+    public async Task<SanctuaryEngineActionResult> StartHavenCppOnDemandAsync(CancellationToken ct = default)
+    {
+        await _launchGate.WaitAsync(ct);
+        try
+        {
+            var binPath = FindHavenCppBinary();
+            var existing = await ResolveActiveBackendAsync(ct);
+            if (existing != null)
+            {
+                ActiveEngineName = existing.Value.Engine;
+                return new SanctuaryEngineActionResult(
+                    true, true, binPath != null, true, IsManagedProcessRunning,
+                    existing.Value.Engine, existing.Value.BaseUrl, binPath,
+                    $"LLM runtime '{existing.Value.Engine}' is already online at {existing.Value.BaseUrl}.");
+            }
+
+            if (string.IsNullOrEmpty(binPath))
+            {
+                return new SanctuaryEngineActionResult(
+                    false, false, false, false, false,
+                    "haven-cpp", HavenCppUrl, null,
+                    "haven-cpp binary (haven-server) was not found in HavenSuite/bin, PATH, or build folders.");
+            }
+
+            var modelPath = !string.IsNullOrWhiteSpace(ActiveModelPath) && File.Exists(ActiveModelPath)
+                ? ActiveModelPath
+                : FindGgufModel();
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = binPath,
+                WorkingDirectory = Path.GetDirectoryName(binPath) ?? AppDomain.CurrentDomain.BaseDirectory,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = false,
+                RedirectStandardError = false
+            };
+            psi.ArgumentList.Add("--host");
+            psi.ArgumentList.Add("127.0.0.1");
+            psi.ArgumentList.Add("--port");
+            psi.ArgumentList.Add(HavenCppPort.ToString());
+            if (!string.IsNullOrWhiteSpace(modelPath))
+            {
+                psi.ArgumentList.Add("--model");
+                psi.ArgumentList.Add(modelPath);
+                ActiveModelPath = modelPath;
+            }
+            if (!string.IsNullOrWhiteSpace(HavenApiKey))
+            {
+                psi.ArgumentList.Add("--api-key");
+                psi.ArgumentList.Add(HavenApiKey);
+            }
+            if (_config.GetValue<bool>("Sanctuary:EnableCudaSidecar", false))
+                psi.ArgumentList.Add("--gpu");
+
+            if (!OperatingSystem.IsWindows())
+            {
+                var workDir = psi.WorkingDirectory;
+                var existingLd = Environment.GetEnvironmentVariable("LD_LIBRARY_PATH");
+                psi.Environment["LD_LIBRARY_PATH"] = string.IsNullOrEmpty(existingLd)
+                    ? workDir
+                    : $"{workDir}{Path.PathSeparator}{existingLd}";
+            }
+
+            Process? proc;
+            try
+            {
+                proc = Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                return new SanctuaryEngineActionResult(
+                    false, false, true, false, false,
+                    "haven-cpp", HavenCppUrl, binPath,
+                    $"Failed to spawn haven-cpp: {ex.Message}");
+            }
+
+            if (proc == null)
+            {
+                return new SanctuaryEngineActionResult(
+                    false, false, true, false, false,
+                    "haven-cpp", HavenCppUrl, binPath,
+                    "Process.Start returned null for haven-cpp.");
+            }
+
+            _onDemandHavenProcess = proc;
+            ActiveEngineName = "haven-cpp";
+            Console.WriteLine($"[sanctuary-ai] On-demand launch of haven-cpp (PID {proc.Id}) on {HavenCppUrl}");
+
+            for (int i = 0; i < 30; i++)
+            {
+                if (proc.HasExited)
+                {
+                    var code = proc.ExitCode;
+                    _onDemandHavenProcess = null;
+                    return new SanctuaryEngineActionResult(
+                        false, false, true, false, false,
+                        "haven-cpp", HavenCppUrl, binPath,
+                        $"haven-cpp exited immediately with code {code}.");
+                }
+                var live = await ResolveActiveBackendAsync(ct);
+                if (live != null)
+                {
+                    ActiveEngineName = live.Value.Engine;
+                    var llmDir = GetModelSearchDirectories().FirstOrDefault(Directory.Exists);
+                    if (!string.IsNullOrEmpty(llmDir) && live.Value.SupportsHotSwap)
+                        await TryRegisterHavenModelDirectoryAsync(live.Value, llmDir, ct);
+                    return new SanctuaryEngineActionResult(
+                        true, true, true, false, true,
+                        live.Value.Engine, live.Value.BaseUrl, binPath,
+                        $"Started haven-cpp ({live.Value.Engine}) on {live.Value.BaseUrl}.");
+                }
+                await Task.Delay(400, ct);
+            }
+
+            return new SanctuaryEngineActionResult(
+                true, false, true, false, true,
+                "haven-cpp", HavenCppUrl, binPath,
+                $"Launched haven-cpp (PID {proc.Id}) — still loading weights on {HavenCppUrl}. Refresh in a moment.");
+        }
+        finally
+        {
+            _launchGate.Release();
+        }
+    }
+
+    public SanctuaryEngineActionResult StopManagedHavenCpp()
+    {
+        var binPath = FindHavenCppBinary();
+        if (!IsManagedProcessRunning)
+        {
+            return new SanctuaryEngineActionResult(
+                false, false, binPath != null, false, false,
+                ActiveEngineName, HavenCppUrl, binPath,
+                "haven-cpp is not managed by this Sanctuary instance (externally running or already stopped).");
+        }
+
+        void KillProc(ref Process? p)
+        {
+            var cur = p;
+            p = null;
+            if (cur == null) return;
+            try { if (!cur.HasExited) cur.Kill(entireProcessTree: true); } catch { }
+            try { cur.Dispose(); } catch { }
+        }
+
+        KillProc(ref _onDemandHavenProcess);
+        KillProc(ref _sidecarProcess);
+        ActiveEngineName = "standby";
+        return new SanctuaryEngineActionResult(
+            true, false, binPath != null, false, false,
+            "haven-cpp", HavenCppUrl, binPath,
+            "Stopped Sanctuary-managed haven-cpp runtime.");
     }
 
     public async Task<List<BackendModelEntry>> GetLiveBackendModelsAsync(CancellationToken ct = default)
@@ -869,13 +1058,14 @@ public class LocalInferenceEngine
         return result.Trim();
     }
 
-    private string? FindHavenCppBinary()
+    public string? FindHavenCppBinary()
     {
         var configured = _config.GetValue<string>("Sanctuary:InferenceBinaryPath");
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured))
             return configured;
 
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var binNames = OperatingSystem.IsWindows()
             ? new[] { "haven-server.exe", "haven-cpp.exe" }
             : new[] { "haven-server", "haven-cpp" };
@@ -883,18 +1073,39 @@ public class LocalInferenceEngine
         var searchDirs = new[]
         {
             Path.Combine(userProfile, "HavenSuite", "bin"),
+            Path.Combine(localAppData, "Programs", "Haven Suite", "bin"),
+            Path.Combine(localAppData, "Programs", "Haven Server", "bin"),
+            Path.Combine(localAppData, "Programs", "haven-cpp"),
             Path.Combine(userProfile, "source", "haven-cpp", "build", "Release"),
+            Path.Combine(userProfile, "source", "haven-cpp", "build"),
+            Path.Combine(userProfile, "source", "haven-cpp"),
+            Path.Combine(userProfile, "haven-cpp"),
             AppDomain.CurrentDomain.BaseDirectory,
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin")
         };
 
         foreach (var dir in searchDirs)
         {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
             foreach (var name in binNames)
             {
                 var cand = Path.Combine(dir, name);
                 if (File.Exists(cand)) return cand;
             }
+        }
+
+        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                foreach (var name in binNames)
+                {
+                    var cand = Path.Combine(dir.Trim(), name);
+                    if (File.Exists(cand)) return cand;
+                }
+            }
+            catch { }
         }
 
         return null;

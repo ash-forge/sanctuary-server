@@ -23,21 +23,33 @@ public class SdBaseModelInfo
 public class SdSidecarManager
 {
     private Process? _sdProcess;
+    private Process? _onDemandHavenDiffProcess;
+    private readonly SemaphoreSlim _launchGate = new(1, 1);
+    private readonly IConfiguration _config;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(2) };
     public string Host { get; }
     public int SdPort { get; }
+    public int HavenDiffusionPort { get; }
     public string HavenDiffusionUrl { get; }
     public string ActiveModelFileName { get; private set; }
     public string ActiveEngine { get; private set; } = "standby";
+    public bool IsManagedProcessRunning => IsProcessAlive(_onDemandHavenDiffProcess) || IsProcessAlive(_sdProcess);
+
+    private static bool IsProcessAlive(Process? p)
+    {
+        if (p == null) return false;
+        try { return !p.HasExited; } catch { return false; }
+    }
 
     public SdSidecarManager(IConfiguration config)
     {
+        _config = config;
         Host = config.GetValue<string>("Sanctuary:SdServerHost")
             ?? config.GetValue<string>("Sanctuary:ServerHost")
             ?? "127.0.0.1";
         SdPort = config.GetValue<int>("Sanctuary:SdServerPort", 7860);
-        var diffPort = config.GetValue<int>("Sanctuary:HavenDiffusionPort", 1235);
-        HavenDiffusionUrl = (config.GetValue<string>("Sanctuary:HavenDiffusionUrl") ?? $"http://127.0.0.1:{diffPort}").TrimEnd('/');
+        HavenDiffusionPort = config.GetValue<int>("Sanctuary:HavenDiffusionPort", 1235);
+        HavenDiffusionUrl = (config.GetValue<string>("Sanctuary:HavenDiffusionUrl") ?? $"http://127.0.0.1:{HavenDiffusionPort}").TrimEnd('/');
         var modelSetting = config.GetValue<string>("Sanctuary:SdModelPath");
         ActiveModelFileName = !string.IsNullOrEmpty(modelSetting) ? Path.GetFileName(modelSetting) : "DreamShaper8_LCM_q8_0.gguf";
     }
@@ -280,9 +292,207 @@ public class SdSidecarManager
         return null;
     }
 
+    public string? FindHavenDiffusionBinary()
+    {
+        var configured = _config.GetValue<string>("Sanctuary:DiffusionBinaryPath");
+        if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured))
+            return configured;
+
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var binNames = OperatingSystem.IsWindows()
+            ? new[] { "haven-diff-server.exe", "haven-diffusion.exe" }
+            : new[] { "haven-diff-server", "haven-diffusion" };
+
+        var searchDirs = new[]
+        {
+            Path.Combine(userProfile, "HavenSuite", "bin"),
+            Path.Combine(localAppData, "Programs", "Haven Suite", "bin"),
+            Path.Combine(localAppData, "Programs", "Haven Diffusion"),
+            Path.Combine(userProfile, "source", "haven-diffusion-cpp", "build", "Release"),
+            Path.Combine(userProfile, "source", "haven-diffusion-cpp", "build"),
+            Path.Combine(userProfile, "source", "haven-diffusion-cpp"),
+            Path.Combine(userProfile, "source", "haven-diffusion", "build", "Release"),
+            Path.Combine(userProfile, "source", "haven-diffusion", "build"),
+            Path.Combine(userProfile, "HavenDiffusion"),
+            AppDomain.CurrentDomain.BaseDirectory,
+            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin")
+        };
+
+        foreach (var dir in searchDirs)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+            foreach (var name in binNames)
+            {
+                var cand = Path.Combine(dir, name);
+                if (File.Exists(cand)) return cand;
+            }
+        }
+
+        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                foreach (var name in binNames)
+                {
+                    var cand = Path.Combine(dir.Trim(), name);
+                    if (File.Exists(cand)) return cand;
+                }
+            }
+            catch { }
+        }
+
+        return null;
+    }
+
+    public async Task<SanctuaryEngineActionResult> StartHavenDiffusionOnDemandAsync(CancellationToken ct = default)
+    {
+        await _launchGate.WaitAsync(ct);
+        try
+        {
+            var binPath = FindHavenDiffusionBinary();
+            if (await IsHavenDiffusionHealthyAsync())
+            {
+                return new SanctuaryEngineActionResult(
+                    true, true, binPath != null, true, IsManagedProcessRunning,
+                    "haven-diff-server", HavenDiffusionUrl, binPath,
+                    $"Diffusion runtime 'haven-diff-server' is already online at {HavenDiffusionUrl}.");
+            }
+
+            if (string.IsNullOrEmpty(binPath))
+            {
+                return new SanctuaryEngineActionResult(
+                    false, false, false, false, false,
+                    "haven-diff-server", HavenDiffusionUrl, null,
+                    "haven-diff-server binary was not found in HavenSuite/bin, PATH, or build folders.");
+            }
+
+            var modelsDir = GetDiffusionModelDirectories().FirstOrDefault(Directory.Exists);
+            var lorasDir = LoraRegistry.GetPrimaryLoraDirectory();
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = binPath,
+                WorkingDirectory = Path.GetDirectoryName(binPath) ?? AppDomain.CurrentDomain.BaseDirectory,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = false,
+                RedirectStandardError = false
+            };
+            psi.ArgumentList.Add("--host");
+            psi.ArgumentList.Add("127.0.0.1");
+            psi.ArgumentList.Add("--port");
+            psi.ArgumentList.Add(HavenDiffusionPort.ToString());
+            if (!string.IsNullOrWhiteSpace(modelsDir))
+            {
+                psi.ArgumentList.Add("--models-dir");
+                psi.ArgumentList.Add(modelsDir);
+            }
+            if (!string.IsNullOrWhiteSpace(lorasDir) && Directory.Exists(lorasDir))
+            {
+                psi.ArgumentList.Add("--loras-dir");
+                psi.ArgumentList.Add(lorasDir);
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                var workDir = psi.WorkingDirectory;
+                var existingLd = Environment.GetEnvironmentVariable("LD_LIBRARY_PATH");
+                psi.Environment["LD_LIBRARY_PATH"] = string.IsNullOrEmpty(existingLd)
+                    ? workDir
+                    : $"{workDir}{Path.PathSeparator}{existingLd}";
+            }
+
+            Process? proc;
+            try
+            {
+                proc = Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                return new SanctuaryEngineActionResult(
+                    false, false, true, false, false,
+                    "haven-diff-server", HavenDiffusionUrl, binPath,
+                    $"Failed to spawn haven-diff-server: {ex.Message}");
+            }
+
+            if (proc == null)
+            {
+                return new SanctuaryEngineActionResult(
+                    false, false, true, false, false,
+                    "haven-diff-server", HavenDiffusionUrl, binPath,
+                    "Process.Start returned null for haven-diff-server.");
+            }
+
+            _onDemandHavenDiffProcess = proc;
+            ActiveEngine = "haven-diff-server";
+            Console.WriteLine($"[sanctuary-sd] On-demand launch of haven-diff-server (PID {proc.Id}) on {HavenDiffusionUrl}");
+
+            for (int i = 0; i < 30; i++)
+            {
+                if (proc.HasExited)
+                {
+                    var code = proc.ExitCode;
+                    _onDemandHavenDiffProcess = null;
+                    return new SanctuaryEngineActionResult(
+                        false, false, true, false, false,
+                        "haven-diff-server", HavenDiffusionUrl, binPath,
+                        $"haven-diff-server exited immediately with code {code}.");
+                }
+                if (await IsHavenDiffusionHealthyAsync())
+                {
+                    return new SanctuaryEngineActionResult(
+                        true, true, true, false, true,
+                        "haven-diff-server", HavenDiffusionUrl, binPath,
+                        $"Started haven-diff-server on {HavenDiffusionUrl}.");
+                }
+                await Task.Delay(400, ct);
+            }
+
+            return new SanctuaryEngineActionResult(
+                true, false, true, false, true,
+                "haven-diff-server", HavenDiffusionUrl, binPath,
+                $"Launched haven-diff-server (PID {proc.Id}) — still initializing on {HavenDiffusionUrl}. Refresh in a moment.");
+        }
+        finally
+        {
+            _launchGate.Release();
+        }
+    }
+
+    public SanctuaryEngineActionResult StopManagedHavenDiffusion()
+    {
+        var binPath = FindHavenDiffusionBinary();
+        if (!IsManagedProcessRunning)
+        {
+            return new SanctuaryEngineActionResult(
+                false, false, binPath != null, false, false,
+                ActiveEngine, HavenDiffusionUrl, binPath,
+                "haven-diff-server is not managed by this Sanctuary instance (externally running or already stopped).");
+        }
+
+        void KillProc(ref Process? p)
+        {
+            var cur = p;
+            p = null;
+            if (cur == null) return;
+            try { if (!cur.HasExited) cur.Kill(entireProcessTree: true); } catch { }
+            try { cur.Dispose(); } catch { }
+        }
+
+        KillProc(ref _onDemandHavenDiffProcess);
+        KillProc(ref _sdProcess);
+        ActiveEngine = "standby";
+        return new SanctuaryEngineActionResult(
+            true, false, binPath != null, false, false,
+            "haven-diff-server", HavenDiffusionUrl, binPath,
+            "Stopped Sanctuary-managed haven-diff-server runtime.");
+    }
+
     public void Stop()
     {
-        // Only terminate the child process we spawned — never kill unrelated user servers
+        // Only terminate the legacy sidecar we spawned — leave shared on-demand haven-diff-server alive for Haven Server
         try
         {
             if (_sdProcess != null && !_sdProcess.HasExited)

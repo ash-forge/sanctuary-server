@@ -12,7 +12,13 @@ using Microsoft.Extensions.Configuration;
 
 namespace SanctuaryServer.AI;
 
-public sealed record DiffusionDiagnostics(bool Available, string Engine, string Endpoint);
+public sealed record DiffusionDiagnostics(
+    bool Available,
+    string Engine,
+    string Endpoint,
+    bool Installed = false,
+    bool Managed = false,
+    string? BinaryPath = null);
 
 public class SdImageGenerator
 {
@@ -45,8 +51,12 @@ public class SdImageGenerator
 
     public async Task<DiffusionDiagnostics> GetDiagnosticsAsync()
     {
+        var binPath = _sidecar.FindHavenDiffusionBinary();
+        var installed = !string.IsNullOrEmpty(binPath);
+        var managed = _sidecar.IsManagedProcessRunning;
+
         if (await _sidecar.IsHavenDiffusionHealthyAsync())
-            return new DiffusionDiagnostics(true, "haven-diff-server", HavenDiffusionUrl);
+            return new DiffusionDiagnostics(true, "haven-diff-server", HavenDiffusionUrl, installed, managed, binPath);
 
         var hosts = new[] { Host, "127.0.0.1" }.Distinct(StringComparer.OrdinalIgnoreCase);
         foreach (var h in hosts)
@@ -56,11 +66,11 @@ public class SdImageGenerator
                 using var cts = new CancellationTokenSource(1500);
                 using var resp = await _probeHttp.GetAsync($"http://{h}:{SdPort}/sdapi/v1/sd-models", cts.Token);
                 if (resp.IsSuccessStatusCode)
-                    return new DiffusionDiagnostics(true, "sd-server", $"http://{h}:{SdPort}");
+                    return new DiffusionDiagnostics(true, "sd-server", $"http://{h}:{SdPort}", installed, managed, binPath);
             }
             catch { }
         }
-        return new DiffusionDiagnostics(false, "offline_standby", "none");
+        return new DiffusionDiagnostics(false, "offline_standby", HavenDiffusionUrl, installed, managed, binPath);
     }
 
     public async Task<(string? url, string? error)> GenerateImageAsync(

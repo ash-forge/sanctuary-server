@@ -134,6 +134,9 @@
                 <!-- Populated by JS -->
             </div>
 
+            <!-- One-Click Engine Launcher Strip (visible only when haven-cpp or haven-diffusion is installed & offline) -->
+            <div id="rosterEngineQuickActions" style="display:none; padding: 8px 10px 4px; gap: 6px; flex-direction: column;"></div>
+
             <!-- Live Sovereign Engine Footer -->
             <button class="roster-footer" onclick="openStatusTab()" title="Open Sovereign System Status">
                 <span class="status-pulse" id="rosterEnginePulse"></span>
@@ -617,8 +620,11 @@
                         <h2>🎨 LoRA &amp; Diffusion Models Studio</h2>
                         <p>Manage local Diffusion checkpoints and LoRAs across <code>~/HavenSuite/models/</code> and local SD folders with zero-downtime hot-swapping.</p>
                     </div>
-                    <button class="btn btn-outline" onclick="loadInstalledLoras()">🔄 Refresh Models</button>
+                    <button class="btn btn-outline" onclick="loadInstalledLoras(); checkHealth();">🔄 Refresh Models</button>
                 </div>
+
+                <!-- On-Demand Diffusion Engine Banner (shown when haven-diff-server is offline) -->
+                <div id="diffusionEngineBanner" class="panel-card" style="display: none; margin-bottom: 14px; border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.08);"></div>
 
                 <!-- Download New LoRA Bar -->
                 <div class="panel-card accent-purple" style="margin-bottom: 16px;">
