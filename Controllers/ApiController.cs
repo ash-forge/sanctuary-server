@@ -290,15 +290,30 @@ public class ApiController : ControllerBase
         return File(bytes, "application/octet-stream", $"sanctuary_vault_{DateTime.UtcNow:yyyyMMdd_HHmmss}.hmb");
     }
 
-    public record GenerateFantasyRequestDto(string Concept);
+    public record GenerateFantasyRequestDto(
+        string Concept,
+        string? RpMode = null,
+        string? VoiceModel = null,
+        string? LoraModel = null,
+        float LoraWeight = 0.8f,
+        bool GeneratePortrait = true);
 
     [HttpPost("cards/generate-fantasy")]
-    public async Task<IActionResult> GenerateFantasy([FromBody] GenerateFantasyRequestDto req)
+    public async Task<IActionResult> GenerateFantasy([FromBody] GenerateFantasyRequestDto req, System.Threading.CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.Concept)) return BadRequest(new { ok = false, error = "Concept is required." });
-        var generator = new FantasyCompanionGenerator(_ai, _db);
-        var card = await generator.GenerateFantasyCardAsync(req.Concept);
-        return Ok(new { ok = true, card });
+        var generator = new FantasyCompanionGenerator(_ai, _db, _sdGen, _voice);
+        var result = await generator.ForgeCompleteFantasyAsync(
+            new FantasyForgeOptions(req.Concept, req.RpMode, req.VoiceModel, req.LoraModel, req.LoraWeight, req.GeneratePortrait),
+            ct);
+        return Ok(new
+        {
+            ok = true,
+            card = result.Card,
+            rpConfig = result.RoleplayConfig,
+            lorebooks = result.Lorebooks,
+            portraitUrl = result.PortraitUrl
+        });
     }
 
     [HttpGet("loras")]

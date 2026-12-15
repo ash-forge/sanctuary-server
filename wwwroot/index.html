@@ -229,11 +229,24 @@
                     <a href="/matrix.html" class="btn btn-outline">🌌 Full Matrix Wizard ↗</a>
                 </div>
 
-                <!-- Instant Fantasy Creator Bar -->
+                <!-- 1-Click Sovereign Fantasy Character Forge Bar -->
                 <div class="panel-card accent-purple" style="margin-bottom: 14px;">
-                    <div class="input-row">
-                        <input type="text" id="customFantasyInput" class="field-input" style="flex: 1 1 260px;" placeholder="✨ Describe any companion (e.g. 'Goth Kitsune scholar', 'Curvy Dark Elf Queen', 'Playful cyber mechanic')..." onkeydown="if(event.key==='Enter')createCustomFantasy()" />
-                        <button class="btn btn-primary" id="btnCreateFantasy" onclick="createCustomFantasy()">Generate Fantasy ✨</button>
+                    <div class="input-row" style="margin-bottom: 8px;">
+                        <input type="text" id="customFantasyInput" class="field-input" style="flex: 1 1 260px;" placeholder="✨ 1-Click Fantasy Forge: describe any character (e.g. 'Exiled Elven Archmage', 'Kitsune shrine rogue', 'Cyberpunk medic')..." onkeydown="if(event.key==='Enter')createCustomFantasy()" />
+                        <button class="btn btn-primary" id="btnCreateFantasy" onclick="createCustomFantasy()">Forge Fantasy ✨</button>
+                    </div>
+                    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--text-soft);">
+                        <span>Mints Card + 2 Alternate Greetings + World Lorebook + Voice + Portrait:</span>
+                        <select id="forgeRpMode" class="rp-mini-select" style="max-width: 175px;">
+                            <option value="FantasyRpg">⚔️ Fantasy RPG</option>
+                            <option value="SlowBurn">🕯️ Slow-Burn</option>
+                            <option value="DevotedPartner">❤️ Devoted Partner</option>
+                            <option value="SliceOfLife">☕ Slice of Life</option>
+                            <option value="CardPure">🎴 Card-Pure</option>
+                        </select>
+                        <label style="display: inline-flex; align-items: center; gap: 5px; margin: 0;">
+                            <input type="checkbox" id="forgeAutoPortrait" checked /> 🎨 Auto-Portrait
+                        </label>
                     </div>
                 </div>
 
@@ -448,6 +461,31 @@
                         <div class="input-row">
                             <input type="text" id="wardrobeInput" class="field-input" style="flex: 1 1 220px;" placeholder="e.g. vintage leather jacket and ripped jeans" onkeydown="if(event.key==='Enter')saveWardrobe()" />
                             <button class="btn btn-primary" onclick="saveWardrobe()">Apply Outfit 👗</button>
+                        </div>
+                    </div>
+
+                    <!-- Per-Character LoRA & Visual Consistency Lock -->
+                    <div class="panel-card">
+                        <div class="panel-title">
+                            <span>🎨 Visual Anchor &amp; Per-Character LoRA Lock</span>
+                            <span id="partnerLoraLockBadge" class="source-pill">No LoRA Locked</span>
+                        </div>
+                        <p class="panel-sub">Lock a character LoRA (from LoRA Forge / HavenSuite) and visual prompt anchor so every async chat scene &amp; selfie keeps consistent identity:</p>
+                        <div class="field-grid-2" style="margin-bottom: 10px;">
+                            <div class="field-group">
+                                <label>Locked Character LoRA</label>
+                                <select id="partnerLoraSelect" class="field-select">
+                                    <option value="">None (Prompt Auto-Match Only)</option>
+                                </select>
+                            </div>
+                            <div class="field-group">
+                                <label>LoRA Strength <span id="partnerLoraWeightVal" style="color: #c4b5fd; font-weight: 700;">0.80</span></label>
+                                <input type="range" id="partnerLoraWeight" min="0.2" max="1.2" step="0.05" value="0.8" oninput="document.getElementById('partnerLoraWeightVal').textContent = Number(this.value).toFixed(2)" />
+                            </div>
+                        </div>
+                        <div class="input-row">
+                            <input type="text" id="partnerVisualAnchorInput" class="field-input" style="flex: 1 1 220px;" placeholder="Visual anchor tags (hair, eyes, species traits, build)..." />
+                            <button class="btn btn-primary" onclick="savePartnerVisualIdentity()">💾 Lock Visuals</button>
                         </div>
                     </div>
 

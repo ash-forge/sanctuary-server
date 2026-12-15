@@ -555,6 +555,17 @@ public class Database
         return Task.FromResult(Vault.UpdateContentById((ulong)id, JsonSerializer.Serialize(msg, JsonOpts)));
     }
 
+    public Task<bool> AttachImageToMessage(int messageId, string imageUrl)
+    {
+        if (string.IsNullOrWhiteSpace(imageUrl) || imageUrl == "null") return Task.FromResult(false);
+        var rec = Vault.FindFirst(r => r.Category == CatMessage && r.Id == (ulong)messageId);
+        if (rec == null) return Task.FromResult(false);
+        var msg = TryDeserialize<StoredMessage>(rec.TextContent);
+        if (msg == null) return Task.FromResult(false);
+        msg.ImageUrl = imageUrl.Trim();
+        return Task.FromResult(Vault.UpdateContentById((ulong)messageId, JsonSerializer.Serialize(msg, JsonOpts)));
+    }
+
     public Task<(bool Ok, List<string> Swipes, int ActiveIndex)> AppendSwipe(int messageId, string newContent, string? newImageUrl = null)
     {
         var rec = Vault.FindFirst(r => r.Category == CatMessage && r.Id == (ulong)messageId);

@@ -1127,6 +1127,28 @@ html, body {
     display: block;
 }
 
+.msg-selfie-pending {
+    margin-top: 12px;
+    padding: 14px 16px;
+    border-radius: 13px;
+    border: 1px dashed rgba(192, 132, 252, 0.55);
+    background: linear-gradient(120deg, rgba(139, 92, 246, 0.14), rgba(236, 72, 153, 0.14), rgba(139, 92, 246, 0.14));
+    background-size: 200% 200%;
+    animation: sanctuaryShimmer 2.2s ease-in-out infinite;
+    color: #e9d5ff;
+    font-size: 12.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+@keyframes sanctuaryShimmer {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
+
 /* ── Prompt & Filter Chips (NEVER collapse in flex columns!) ────────────── */
 .action-chips {
     display: flex;

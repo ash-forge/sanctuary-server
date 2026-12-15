@@ -26,23 +26,25 @@ public static class SmartSelfieEngine
         return ExplicitSelfieRequestRegex.IsMatch(text);
     }
 
-    public static async Task<string> GenerateContextualSelfiePromptAsync(
+    public static Task<string> GenerateContextualSelfiePromptAsync(
         string assistantReply,
         string userMessage,
         string visualAnchor,
         string wardrobe,
         string companionName,
-        LocalInferenceEngine? ai = null)
+        LocalInferenceEngine? ai = null,
+        string? activeLocation = null)
     {
         var baseAnchor = string.IsNullOrWhiteSpace(visualAnchor) ? $"1girl, solo, {companionName}" : visualAnchor;
-        var outfit = string.IsNullOrWhiteSpace(wardrobe) ? "casual comfortable clothes" : wardrobe;
+        var outfit = string.IsNullOrWhiteSpace(wardrobe) ? "" : wardrobe.Trim();
+        var location = string.IsNullOrWhiteSpace(activeLocation) ? "" : activeLocation.Trim();
 
         // 1. Direct explicit [SELFIE: ...] tag from assistant
         var tagMatch = Regex.Match(assistantReply, @"\[SELFIE:\s*(.*?)\]", RegexOptions.IgnoreCase);
         if (tagMatch.Success && !string.IsNullOrWhiteSpace(tagMatch.Groups[1].Value))
         {
             var extractedScene = tagMatch.Groups[1].Value.Trim();
-            return BuildFinalPrompt(baseAnchor, outfit, extractedScene);
+            return Task.FromResult(BuildFinalPrompt(baseAnchor, outfit, extractedScene, location));
         }
 
         // 2. Check for physical action in asterisks *...*
@@ -54,15 +56,15 @@ public static class SmartSelfieEngine
             {
                 var cleanAct = Regex.Replace(act, @"\b(she|he|they|her|his)\b", "", RegexOptions.IgnoreCase).Trim();
                 if (cleanAct.Length > 80) cleanAct = cleanAct[..80];
-                return BuildFinalPrompt(baseAnchor, outfit, cleanAct);
+                return Task.FromResult(BuildFinalPrompt(baseAnchor, outfit, cleanAct, location));
             }
         }
 
         // 3. Fast Zero-Overhead Prompt Template
-        return BuildFinalPrompt(baseAnchor, outfit, "looking at camera, candid selfie, high quality portrait, soft warm lighting");
+        return Task.FromResult(BuildFinalPrompt(baseAnchor, outfit, "looking at camera, expressive portrait, soft cinematic lighting", location));
     }
 
-    private static string BuildFinalPrompt(string baseAnchor, string wardrobe, string scene)
+    private static string BuildFinalPrompt(string baseAnchor, string wardrobe, string scene, string location)
     {
         var cleanScene = scene.Trim();
         bool hasClothingOrState =
@@ -79,6 +81,9 @@ public static class SmartSelfieEngine
             cleanScene.Contains("jeans", StringComparison.OrdinalIgnoreCase) ||
             cleanScene.Contains("skirt", StringComparison.OrdinalIgnoreCase) ||
             cleanScene.Contains("dress", StringComparison.OrdinalIgnoreCase) ||
+            cleanScene.Contains("armor", StringComparison.OrdinalIgnoreCase) ||
+            cleanScene.Contains("robe", StringComparison.OrdinalIgnoreCase) ||
+            cleanScene.Contains("cloak", StringComparison.OrdinalIgnoreCase) ||
             cleanScene.Contains("bikini", StringComparison.OrdinalIgnoreCase) ||
             cleanScene.Contains("underwear", StringComparison.OrdinalIgnoreCase) ||
             cleanScene.Contains("lingerie", StringComparison.OrdinalIgnoreCase) ||
@@ -88,8 +93,11 @@ public static class SmartSelfieEngine
             cleanScene.Contains("nude", StringComparison.OrdinalIgnoreCase) ||
             cleanScene.Contains("naked", StringComparison.OrdinalIgnoreCase);
 
-        var clothingSegment = hasClothingOrState ? "" : $", wearing {wardrobe}";
-        return $"{baseAnchor}{clothingSegment}, {cleanScene}, candid mobile selfie, looking at camera, natural lighting, sharp focus";
+        var clothingSegment = (hasClothingOrState || string.IsNullOrWhiteSpace(wardrobe)) ? "" : $", wearing {wardrobe}";
+        var locationSegment = string.IsNullOrWhiteSpace(location) || cleanScene.Contains(location, StringComparison.OrdinalIgnoreCase)
+            ? ""
+            : $", setting: {location}";
+        return $"{baseAnchor}{clothingSegment}{locationSegment}, {cleanScene}, atmospheric natural lighting, sharp focus";
     }
 
     public static string StripSelfieTags(string text)

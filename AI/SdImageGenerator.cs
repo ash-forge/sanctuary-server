@@ -63,7 +63,13 @@ public class SdImageGenerator
         return new DiffusionDiagnostics(false, "offline_standby", "none");
     }
 
-    public async Task<(string? url, string? error)> GenerateImageAsync(string prompt, string negativePrompt = "", int width = 512, int height = 768)
+    public async Task<(string? url, string? error)> GenerateImageAsync(
+        string prompt,
+        string negativePrompt = "",
+        int width = 512,
+        int height = 768,
+        string? explicitLoraFile = null,
+        float explicitLoraWeight = 0.8f)
     {
         var positiveEnhancers = "raw photo, 8k uhd, dslr, high quality, film grain, Fujifilm XT3, candid selfie, natural lighting, realistic skin texture, soft shadows, sharp focus, masterpiece";
         var defaultNegatives = "(deformed, distorted, disfigured:1.3), poorly drawn, bad anatomy, wrong anatomy, extra limb, missing limb, floating limbs, (mutated hands and fingers:1.4), disconnected limbs, mutation, mutated, ugly, disgusting, blurry, amputation, watermark, signature, text, cartoon, 3d, cgi, render, illustration";
@@ -72,7 +78,7 @@ public class SdImageGenerator
         // Priority 1: Bare-metal ISO C++20 haven-diff-server (:1235)
         if (await _sidecar.IsHavenDiffusionHealthyAsync())
         {
-            var res = await GenerateViaHavenDiffusionAsync(prompt, positiveEnhancers, effectiveNeg, width, height);
+            var res = await GenerateViaHavenDiffusionAsync(prompt, positiveEnhancers, effectiveNeg, width, height, explicitLoraFile, explicitLoraWeight);
             if (res.url != null) return res;
             Console.Error.WriteLine($"[sanctuary-sd] haven-diff-server attempt returned error: {res.error}");
         }
@@ -141,7 +147,9 @@ public class SdImageGenerator
         string positiveEnhancers,
         string negativePrompt,
         int width,
-        int height)
+        int height,
+        string? explicitLoraFile = null,
+        float explicitLoraWeight = 0.8f)
     {
         var (loadedModel, modelFamily, serverLoras) = await ProbeHavenDiffusionStateAsync();
 
@@ -155,10 +163,31 @@ public class SdImageGenerator
              effectiveModel.Contains("turbo", StringComparison.OrdinalIgnoreCase) ||
              effectiveModel.Contains("sdxs", StringComparison.OrdinalIgnoreCase));
 
-        var matchedLoras = LoraRegistry.ResolveMatchingLoraDetails(prompt)
-            .Where(l => (serverLoras.Count == 0 || serverLoras.Contains(l.FileName)) &&
-                        IsLoraCompatibleWithFamily(l.FileName, modelFamily))
-            .ToList();
+        var matchedLoras = new List<(string Name, string FileName, float Weight)>();
+        var seenLoraFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Lock per-character bound LoRA first (if configured & compatible with active model family)
+        if (!string.IsNullOrWhiteSpace(explicitLoraFile))
+        {
+            var safeLora = Path.GetFileName(explicitLoraFile.Trim());
+            var clampedWeight = Math.Clamp(explicitLoraWeight <= 0f ? 0.8f : explicitLoraWeight, 0.1f, 1.5f);
+            if ((serverLoras.Count == 0 || serverLoras.Contains(safeLora)) &&
+                IsLoraCompatibleWithFamily(safeLora, modelFamily) &&
+                seenLoraFiles.Add(safeLora))
+            {
+                matchedLoras.Add((Path.GetFileNameWithoutExtension(safeLora), safeLora, clampedWeight));
+            }
+        }
+
+        foreach (var l in LoraRegistry.ResolveMatchingLoraDetails(prompt))
+        {
+            if ((serverLoras.Count == 0 || serverLoras.Contains(l.FileName)) &&
+                IsLoraCompatibleWithFamily(l.FileName, modelFamily) &&
+                seenLoraFiles.Add(l.FileName))
+            {
+                matchedLoras.Add(l);
+            }
+        }
 
         var res = await PostHavenDiffusionAsync(prompt, positiveEnhancers, negativePrompt, width, height, isFastModel ? 6 : 12, effectiveModel, matchedLoras);
         if (res.url != null || matchedLoras.Count == 0)

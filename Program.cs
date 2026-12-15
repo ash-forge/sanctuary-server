@@ -48,6 +48,7 @@ builder.Services.AddSingleton<VaultSecurityService>();
 builder.Services.AddSingleton<LocalInferenceEngine>();
 builder.Services.AddSingleton<SdSidecarManager>();
 builder.Services.AddSingleton<SdImageGenerator>();
+builder.Services.AddSingleton<AsyncSceneRenderer>();
 builder.Services.AddSingleton<NeuralVoiceService>();
 
 builder.Services.AddCors(options =>

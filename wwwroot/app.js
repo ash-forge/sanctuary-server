@@ -459,14 +459,16 @@ async function createCustomFantasy() {
     }
 
     const btn = document.getElementById('btnCreateFantasy');
+    const rpMode = document.getElementById('forgeRpMode')?.value || 'FantasyRpg';
+    const generatePortrait = document.getElementById('forgeAutoPortrait')?.checked !== false;
     btn.disabled = true;
-    btn.innerText = 'Manifesting... ✨';
+    btn.innerText = 'Forging... ✨';
 
     try {
         const resp = await fetch('/api/cards/generate-fantasy', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ concept })
+            body: JSON.stringify({ concept, rpMode, generatePortrait })
         });
         if (resp.status === 423) { showVaultLockOverlay(); return; }
         const data = await resp.json();
@@ -475,7 +477,9 @@ async function createCustomFantasy() {
             await loadCards();
             selectCompanion(data.card);
             document.querySelector('[data-tab="chat"]').click();
-            showToast(`Manifested ${data.card.name} into your 64-bit HMB vault!`, 'success');
+            const loreCnt = (data.lorebooks || []).length;
+            const pNote = data.portraitUrl ? ' + portrait' : '';
+            showToast(`Forged ${data.card.name} (${loreCnt} lorebook${loreCnt === 1 ? '' : 's'}${pNote}) in 64-bit HMB!`, 'success');
         } else {
             showToast(data.error || 'Failed to generate companion.', 'error');
         }
@@ -483,7 +487,7 @@ async function createCustomFantasy() {
         showToast('Network error: ' + e.message, 'error');
     } finally {
         btn.disabled = false;
-        btn.innerText = 'Generate Fantasy ✨';
+        btn.innerText = 'Forge Fantasy ✨';
     }
 }
 
@@ -1015,7 +1019,7 @@ function renderUserMessage(text, messageId = null) {
     return div;
 }
 
-function renderAssistantMessage(text, imageUrl, messageId = null, allowRegen = false, swipes = null, activeSwipeIndex = 0) {
+function renderAssistantMessage(text, imageUrl, messageId = null, allowRegen = false, swipes = null, activeSwipeIndex = 0, renderJobId = null) {
     const history = document.getElementById('messageHistory');
     const div = document.createElement('div');
     div.className = 'msg-bubble assistant';
@@ -1115,11 +1119,48 @@ function renderAssistantMessage(text, imageUrl, messageId = null, allowRegen = f
         img.onerror = () => selfieDiv.remove();
         selfieDiv.appendChild(img);
         div.appendChild(selfieDiv);
+    } else if (renderJobId) {
+        const pendingDiv = document.createElement('div');
+        pendingDiv.className = 'msg-selfie-pending';
+        pendingDiv.innerHTML = '<span>🎨</span><span>Rendering consistent scene asynchronously on haven-diff-server…</span>';
+        div.appendChild(pendingDiv);
+        pollAsyncSceneRender(renderJobId, div, pendingDiv);
     }
 
     history.appendChild(div);
     history.scrollTop = history.scrollHeight;
     return div;
+}
+
+async function pollAsyncSceneRender(jobId, bubbleDiv, pendingDiv) {
+    for (let attempt = 0; attempt < 90; attempt++) {
+        await new Promise(r => setTimeout(r, 850));
+        if (!document.body.contains(pendingDiv)) return;
+        try {
+            const resp = await fetch(`/api/chat/render/${encodeURIComponent(jobId)}`);
+            if (!resp.ok) continue;
+            const job = await resp.json();
+            if (job.status === 'completed' && job.imageUrl) {
+                const selfieDiv = document.createElement('div');
+                selfieDiv.className = 'msg-selfie';
+                selfieDiv.onclick = () => openLightbox(job.imageUrl);
+                const img = document.createElement('img');
+                img.src = job.imageUrl;
+                img.alt = 'Rendered scene';
+                selfieDiv.appendChild(img);
+                pendingDiv.replaceWith(selfieDiv);
+                const hist = document.getElementById('messageHistory');
+                if (hist) hist.scrollTop = hist.scrollHeight;
+                return;
+            }
+            if (job.status === 'failed') {
+                pendingDiv.textContent = '⚠️ Scene render unavailable right now.';
+                setTimeout(() => pendingDiv.remove(), 3500);
+                return;
+            }
+        } catch {}
+    }
+    if (document.body.contains(pendingDiv)) pendingDiv.remove();
 }
 
 async function sendMessage() {
@@ -1201,7 +1242,7 @@ async function sendMessage() {
 
         streamDiv.remove();
         const replyText = finalEvent?.reply || streamedText || "I'm right here with you.";
-        renderAssistantMessage(replyText, finalEvent?.selfieUrl || null, finalEvent?.messageId || null, true);
+        renderAssistantMessage(replyText, finalEvent?.selfieUrl || null, finalEvent?.messageId || null, true, finalEvent?.swipes || null, finalEvent?.activeSwipeIndex || 0, finalEvent?.renderJobId || null);
     } catch {
         try {
             const resp = await fetch('/api/chat/send', {
@@ -1218,7 +1259,7 @@ async function sendMessage() {
             if (resp.status === 423) { streamDiv.remove(); showVaultLockOverlay(); return; }
             const data = await resp.json();
             streamDiv.remove();
-            renderAssistantMessage(data.reply, data.selfieUrl, data.messageId, true, data.swipes || null, data.activeSwipeIndex || 0);
+            renderAssistantMessage(data.reply, data.selfieUrl, data.messageId, true, data.swipes || null, data.activeSwipeIndex || 0, data.renderJobId || null);
         } catch (err2) {
             streamDiv.remove();
             showToast('Chat error: ' + err2.message, 'error');
@@ -1497,10 +1538,78 @@ async function loadPartnerWorkspace() {
         loadPartnerStatus(),
         loadRoleplayState(),
         loadSovereignVoices(),
+        loadPartnerVisualIdentity(),
         loadPartnerWardrobe(),
         loadCompanionMemories(),
         loadUserProfile()
     ]);
+}
+
+async function loadPartnerVisualIdentity() {
+    if (!activeCard) return;
+    const sel = document.getElementById('partnerLoraSelect');
+    const wt = document.getElementById('partnerLoraWeight');
+    const wtVal = document.getElementById('partnerLoraWeightVal');
+    const anchorIn = document.getElementById('partnerVisualAnchorInput');
+    const badge = document.getElementById('partnerLoraLockBadge');
+
+    if (anchorIn) anchorIn.value = activeCard.visualAnchor || '';
+    const w = typeof activeCard.loraWeight === 'number' && activeCard.loraWeight > 0 ? activeCard.loraWeight : 0.8;
+    if (wt) wt.value = String(w);
+    if (wtVal) wtVal.textContent = Number(w).toFixed(2);
+    if (badge) badge.textContent = activeCard.loraModel ? `🔒 ${activeCard.loraModel}` : 'No LoRA Locked';
+
+    if (!sel) return;
+    try {
+        const resp = await fetch('/api/loras');
+        if (!resp.ok) return;
+        const loras = await resp.json();
+        sel.innerHTML = '<option value="">None (Prompt Auto-Match Only)</option>';
+        for (const l of (loras || [])) {
+            const fname = l.fileName || l.name;
+            if (!fname) continue;
+            const opt = document.createElement('option');
+            opt.value = fname;
+            opt.textContent = `${l.name || fname} (${fname})`;
+            sel.appendChild(opt);
+        }
+        if (activeCard.loraModel) {
+            if (!Array.from(sel.options).some(o => o.value === activeCard.loraModel)) {
+                const customOpt = document.createElement('option');
+                customOpt.value = activeCard.loraModel;
+                customOpt.textContent = `${activeCard.loraModel} (saved)`;
+                sel.appendChild(customOpt);
+            }
+            sel.value = activeCard.loraModel;
+        }
+    } catch {}
+}
+
+async function savePartnerVisualIdentity() {
+    if (!activeCard) return;
+    const loraModel = document.getElementById('partnerLoraSelect')?.value || null;
+    const loraWeight = parseFloat(document.getElementById('partnerLoraWeight')?.value || '0.8');
+    const visualAnchor = document.getElementById('partnerVisualAnchorInput')?.value.trim() || activeCard.visualAnchor || '';
+    const updatedCard = { ...activeCard, loraModel: loraModel || null, loraWeight, visualAnchor };
+    try {
+        const resp = await fetch('/api/cards', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updatedCard)
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+            activeCard = data.card || updatedCard;
+            const idx = cards.findIndex(c => c.id === activeCard.id);
+            if (idx >= 0) cards[idx] = activeCard;
+            const badge = document.getElementById('partnerLoraLockBadge');
+            if (badge) badge.textContent = activeCard.loraModel ? `🔒 ${activeCard.loraModel}` : 'No LoRA Locked';
+            showToast(activeCard.loraModel ? `Locked LoRA "${activeCard.loraModel}" onto ${activeCard.name}!` : 'Visual anchor saved!', 'success');
+        }
+    } catch (e) {
+        showToast('Save visuals error: ' + e.message, 'error');
+    }
 }
 
 async function loadSovereignVoices() {

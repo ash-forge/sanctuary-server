@@ -62,12 +62,35 @@ public class ChatController : ControllerBase
     private readonly Database _db;
     private readonly LocalInferenceEngine _ai;
     private readonly SdImageGenerator _sd;
+    private readonly AsyncSceneRenderer _sceneRenderer;
 
-    public ChatController(Database db, LocalInferenceEngine ai, SdImageGenerator sd)
+    public ChatController(Database db, LocalInferenceEngine ai, SdImageGenerator sd, AsyncSceneRenderer sceneRenderer)
     {
         _db = db;
         _ai = ai;
         _sd = sd;
+        _sceneRenderer = sceneRenderer;
+    }
+
+    [HttpGet("render/{jobId}")]
+    public IActionResult GetRenderStatus(string jobId)
+    {
+        var job = _sceneRenderer.GetJob(jobId);
+        if (job == null)
+            return NotFound(new { ok = false, error = "Render job not found." });
+
+        return Ok(new
+        {
+            ok = true,
+            jobId = job.JobId,
+            status = job.Status,
+            messageId = job.MessageId,
+            conversationId = job.ConversationId,
+            cardId = job.CardId,
+            imageUrl = job.ImageUrl,
+            lockedLora = job.LockedLora,
+            error = job.Error
+        });
     }
 
     [HttpGet("history/{conversationId}")]
@@ -231,7 +254,7 @@ public class ChatController : ControllerBase
         if (string.IsNullOrWhiteSpace(reply))
             reply = "I'm right here with you. (Offline standby)";
 
-        var (cleanReply, selfieUrl, msgId, updatedAffect) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
+        var (cleanReply, renderJobId, msgId, updatedAffect) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
 
         return Ok(new
         {
@@ -240,7 +263,9 @@ public class ChatController : ControllerBase
             reply = cleanReply,
             swipes = new[] { cleanReply },
             activeSwipeIndex = 0,
-            selfieUrl,
+            selfieUrl = (string?)null,
+            selfiePending = !string.IsNullOrEmpty(renderJobId),
+            renderJobId,
             memoriesRecalled = ctx.MemoriesCount,
             loreTriggered = ctx.LoreTriggeredCount,
             rpMode = ctx.RpMode,
@@ -297,7 +322,7 @@ public class ChatController : ControllerBase
         if (string.IsNullOrWhiteSpace(reply))
             reply = "I'm right here with you. (Offline standby)";
 
-        var (cleanReply, selfieUrl, asstMsgId, updatedAffect) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
+        var (cleanReply, renderJobId, asstMsgId, updatedAffect) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
 
         await WriteSseEventAsync(new
         {
@@ -306,7 +331,9 @@ public class ChatController : ControllerBase
             reply = cleanReply,
             swipes = new[] { cleanReply },
             activeSwipeIndex = 0,
-            selfieUrl,
+            selfieUrl = (string?)null,
+            selfiePending = !string.IsNullOrEmpty(renderJobId),
+            renderJobId,
             memoriesRecalled = ctx.MemoriesCount,
             loreTriggered = ctx.LoreTriggeredCount,
             rpMode = ctx.RpMode,
@@ -361,14 +388,15 @@ public class ChatController : ControllerBase
         if (string.IsNullOrWhiteSpace(reply))
             reply = "I'm right here with you. (Offline standby)";
 
-        var (cleanReply, selfieUrl, selfiePrompt, updatedAffect) = await ProcessReplySideEffectsAsync(cardId, ctx.Card, lastUser.Content, reply);
+        var (cleanReply, pendingScenePrompt, updatedAffect) = await ProcessReplySideEffectsAsync(cardId, ctx.Card, lastUser.Content, reply);
 
         // Append non-destructively onto the last assistant message if it follows lastUser
         if (lastAsst != null && lastAsst.Id > lastUser.Id)
         {
-            var (ok, swipes, activeIdx) = await _db.AppendSwipe(lastAsst.Id, cleanReply, selfieUrl);
-            if (!string.IsNullOrEmpty(selfieUrl))
-                await SaveAutoSelfieGalleryAsync(cardId, ctx.Card.Name, selfieUrl, selfiePrompt);
+            var (ok, swipes, activeIdx) = await _db.AppendSwipe(lastAsst.Id, cleanReply);
+            string? renderJobId = !string.IsNullOrWhiteSpace(pendingScenePrompt)
+                ? _sceneRenderer.QueueSceneRender(cardId, ctx.Card.Name, convId, lastAsst.Id, pendingScenePrompt, ctx.Card.LoraModel, ctx.Card.LoraWeight)
+                : null;
             return Ok(new
             {
                 ok,
@@ -376,7 +404,9 @@ public class ChatController : ControllerBase
                 reply = cleanReply,
                 swipes,
                 activeSwipeIndex = activeIdx,
-                selfieUrl,
+                selfieUrl = (string?)null,
+                selfiePending = !string.IsNullOrEmpty(renderJobId),
+                renderJobId,
                 memoriesRecalled = ctx.MemoriesCount,
                 loreTriggered = ctx.LoreTriggeredCount,
                 rpMode = ctx.RpMode,
@@ -386,11 +416,12 @@ public class ChatController : ControllerBase
             });
         }
 
-        // Otherwise create a brand-new assistant message before saving gallery item
-        await _db.AddMessage(convId, "assistant", cleanReply, null, cardId, selfieUrl);
-        if (!string.IsNullOrEmpty(selfieUrl))
-            await SaveAutoSelfieGalleryAsync(cardId, ctx.Card.Name, selfieUrl, selfiePrompt);
+        // Otherwise create a brand-new assistant message and queue async render if needed
+        await _db.AddMessage(convId, "assistant", cleanReply, null, cardId);
         var newMsgId = await _db.GetLastMessageId(convId);
+        string? newRenderJobId = !string.IsNullOrWhiteSpace(pendingScenePrompt)
+            ? _sceneRenderer.QueueSceneRender(cardId, ctx.Card.Name, convId, newMsgId, pendingScenePrompt, ctx.Card.LoraModel, ctx.Card.LoraWeight)
+            : null;
         return Ok(new
         {
             ok = true,
@@ -398,7 +429,9 @@ public class ChatController : ControllerBase
             reply = cleanReply,
             swipes = new[] { cleanReply },
             activeSwipeIndex = 0,
-            selfieUrl,
+            selfieUrl = (string?)null,
+            selfiePending = !string.IsNullOrEmpty(newRenderJobId),
+            renderJobId = newRenderJobId,
             memoriesRecalled = ctx.MemoriesCount,
             loreTriggered = ctx.LoreTriggeredCount,
             rpMode = ctx.RpMode,
@@ -445,7 +478,7 @@ public class ChatController : ControllerBase
         if (string.IsNullOrWhiteSpace(continuationRaw) || continuationRaw.Contains("Offline standby", StringComparison.OrdinalIgnoreCase))
             return StatusCode(503, new { ok = false, error = "Local engine is offline; cannot continue narration." });
 
-        var (cleanCont, _, _, updatedAffect) = await ProcessReplySideEffectsAsync(cardId, ctx.Card, lastAsst.Content, continuationRaw);
+        var (cleanCont, _, updatedAffect) = await ProcessReplySideEffectsAsync(cardId, ctx.Card, lastAsst.Content, continuationRaw);
         var merged = $"{lastAsst.Content.TrimEnd()}\n\n{cleanCont.TrimStart()}";
         await _db.UpdateMessage(lastAsst.Id, merged);
 
@@ -653,7 +686,7 @@ public class ChatController : ControllerBase
             packed.EstimatedPromptTokens + packed.EstimatedHistoryTokens);
     }
 
-    private async Task<(string CleanReply, string? SelfieUrl, string? SelfiePrompt, AffectState UpdatedAffect)> ProcessReplySideEffectsAsync(
+    private async Task<(string CleanReply, string? PendingScenePrompt, AffectState UpdatedAffect)> ProcessReplySideEffectsAsync(
         string cardId,
         CharacterCard card,
         string userMessage,
@@ -664,11 +697,11 @@ public class ChatController : ControllerBase
         var memEngine = new PartnerMemoryEngine(_db);
         (cleanReply, _) = await memEngine.CommitRememberTagsAsync(cardId, cleanReply);
 
+        var rpCfg = await _db.GetRoleplayConfig(cardId, card);
         SceneTagUpdate? sceneUpdate;
         (cleanReply, sceneUpdate) = AffectEngine.ExtractSceneTag(cleanReply);
         if (sceneUpdate != null)
         {
-            var rpCfg = await _db.GetRoleplayConfig(cardId, card);
             var changed = false;
             if (!string.IsNullOrWhiteSpace(sceneUpdate.Location)) { rpCfg.Location = sceneUpdate.Location; changed = true; }
             if (!string.IsNullOrWhiteSpace(sceneUpdate.Activity)) { rpCfg.Activity = sceneUpdate.Activity; changed = true; }
@@ -680,35 +713,27 @@ public class ChatController : ControllerBase
         var affect = AffectEngine.EvolveAffect(await _db.GetAffectState(cardId), cardId, userMessage, cleanReply);
         await _db.SaveAffectState(affect);
 
-        string? triggerSelfieUrl = null;
-        string? triggerSelfiePrompt = null;
+        string? pendingScenePrompt = null;
         if (SmartSelfieEngine.ShouldAutoTriggerSelfie(userMessage) || rawReply.Contains("[SELFIE", StringComparison.OrdinalIgnoreCase))
         {
             if (await _sd.IsSdAvailableAsync())
             {
-                var wardrobe = await _db.GetSetting($"outfit_{cardId}") ?? await _db.GetSetting($"wardrobe_{cardId}") ?? "casual comfortable clothes";
-                var selfiePrompt = await SmartSelfieEngine.GenerateContextualSelfiePromptAsync(rawReply, userMessage, card.VisualAnchor, wardrobe, card.Name);
-                var (selfieUrl, _) = await _sd.GenerateImageAsync(selfiePrompt, "", 512, 640);
-                triggerSelfieUrl = selfieUrl;
-                triggerSelfiePrompt = selfiePrompt;
+                var wardrobe = await _db.GetSetting($"outfit_{cardId}") ?? await _db.GetSetting($"wardrobe_{cardId}") ?? "";
+                pendingScenePrompt = await SmartSelfieEngine.GenerateContextualSelfiePromptAsync(
+                    rawReply,
+                    userMessage,
+                    card.VisualAnchor,
+                    wardrobe,
+                    card.Name,
+                    null,
+                    rpCfg.Location);
             }
         }
 
-        return (cleanReply, triggerSelfieUrl, triggerSelfiePrompt, affect);
+        return (cleanReply, pendingScenePrompt, affect);
     }
 
-    private Task SaveAutoSelfieGalleryAsync(string cardId, string cardName, string selfieUrl, string? selfiePrompt) =>
-        _db.SaveGalleryItem(new GalleryItem
-        {
-            Id = Guid.NewGuid().ToString(),
-            CardId = cardId,
-            ImageUrl = selfieUrl,
-            Prompt = selfiePrompt ?? "",
-            Caption = $"Surprise Selfie from {cardName} ❤️",
-            IsFavorite = false
-        });
-
-    private async Task<(string CleanReply, string? SelfieUrl, int MessageId, AffectState UpdatedAffect)> FinalizeAssistantTurnAsync(
+    private async Task<(string CleanReply, string? RenderJobId, int MessageId, AffectState UpdatedAffect)> FinalizeAssistantTurnAsync(
         string convId,
         string cardId,
         CharacterCard card,
@@ -716,17 +741,29 @@ public class ChatController : ControllerBase
         string rawReply,
         string? messageUuid)
     {
-        var (cleanReply, triggerSelfieUrl, triggerSelfiePrompt, affect) = await ProcessReplySideEffectsAsync(cardId, card, userMessage, rawReply);
+        var (cleanReply, pendingScenePrompt, affect) = await ProcessReplySideEffectsAsync(cardId, card, userMessage, rawReply);
 
-        // Write chat message BEFORE gallery entry so live cross-device polls never race reconciliation
+        // Save chat reply IMMEDIATELY (zero diffusion stall), then kick off non-blocking async render if triggered!
         var asstUuid = !string.IsNullOrEmpty(messageUuid) ? $"asst_{messageUuid}" : null;
-        await _db.AddMessage(convId, "assistant", cleanReply, asstUuid, cardId, triggerSelfieUrl);
-        if (!string.IsNullOrEmpty(triggerSelfieUrl))
-            await SaveAutoSelfieGalleryAsync(cardId, card.Name, triggerSelfieUrl, triggerSelfiePrompt);
+        await _db.AddMessage(convId, "assistant", cleanReply, asstUuid, cardId);
         await _db.AddRelationshipXp(cardId, 5);
         var msgId = await _db.GetLastMessageId(convId);
 
-        return (cleanReply, triggerSelfieUrl, msgId, affect);
+        string? renderJobId = null;
+        if (!string.IsNullOrWhiteSpace(pendingScenePrompt))
+        {
+            renderJobId = _sceneRenderer.QueueSceneRender(
+                cardId,
+                card.Name,
+                convId,
+                msgId,
+                pendingScenePrompt,
+                card.LoraModel,
+                card.LoraWeight,
+                $"Scene with {card.Name} ✨");
+        }
+
+        return (cleanReply, renderJobId, msgId, affect);
     }
 
     private async Task WriteSseEventAsync(object payload, CancellationToken ct)
