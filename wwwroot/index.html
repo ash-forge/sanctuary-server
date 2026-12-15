@@ -58,7 +58,7 @@
                     <span class="nav-icon">🎴</span> Tavern Importer
                 </button>
                 <a href="/database.html" class="nav-item" style="text-decoration: none; color: inherit; display: flex; align-items: center; gap: 10px;">
-                    <span class="nav-icon">🗄️</span> Database Studio
+                    <span class="nav-icon">🧠</span> HMB Vault Studio
                 </a>
                 <button class="nav-item" data-tab="settings">
                     <span class="nav-icon">⚙️</span> System Status
@@ -256,16 +256,22 @@
 
                     <div class="card-hero">
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-                            <h3 style="font-size: 16px;">🧠 Private Long-Term Memories</h3>
+                            <h3 style="font-size: 16px;">🧠 64-Bit HMB Cognitive Memories</h3>
                             <button class="btn btn-outline" style="padding:5px 10px; font-size:11px;" onclick="loadCompanionMemories()">🔄 Refresh</button>
                         </div>
-                        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">Stored 100% locally in SQLite and automatically recalled into every conversation with this companion — never uploaded or used to train third-party models.</p>
+                        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">Stored natively in your 64-bit <code>sanctuary.hmb</code> binary vault with 128-dim semantic vector recall — zero SQLite, zero cloud uploads.</p>
                         <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
-                            <input type="text" id="newMemoryInput" placeholder="Add a fact or preference to remember forever..." style="flex:1; min-width:180px; padding:10px 14px; border-radius:12px; background:rgba(0,0,0,0.35); border:1px solid var(--border-glass); color:#fff; font-size:13px;" onkeydown="if(event.key==='Enter')addCompanionMemory()" />
-                            <button class="btn btn-primary" onclick="addCompanionMemory()">💾 Remember</button>
+                            <select id="newMemoryCategory" style="padding:10px 12px; border-radius:12px; background:rgba(0,0,0,0.45); border:1px solid var(--border-glass); color:#c084fc; font-size:12px; font-weight:700;">
+                                <option value="EMOTIONAL">EMOTIONAL</option>
+                                <option value="CORE_IDENTITY">CORE_IDENTITY</option>
+                                <option value="SEMANTIC">SEMANTIC</option>
+                                <option value="EPISODIC">EPISODIC</option>
+                            </select>
+                            <input type="text" id="newMemoryInput" placeholder="Add a permanent 64-bit HMB memory anchor..." style="flex:1; min-width:180px; padding:10px 14px; border-radius:12px; background:rgba(0,0,0,0.35); border:1px solid var(--border-glass); color:#fff; font-size:13px;" onkeydown="if(event.key==='Enter')addCompanionMemory()" />
+                            <button class="btn btn-primary" onclick="addCompanionMemory()">💾 Commit Anchor</button>
                         </div>
                         <div id="companionMemoriesList" style="display:flex; flex-direction:column; gap:8px;">
-                            <p style="font-size:12px; color:var(--text-muted);">Select a companion to view saved private memories.</p>
+                            <p style="font-size:12px; color:var(--text-muted);">Select a companion to view saved HMB memory anchors.</p>
                         </div>
                     </div>
                 </div>
@@ -315,7 +321,7 @@
             <section id="tab-cards" class="tab-page">
                 <div style="max-width: 700px;">
                     <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 16px;">🎴 Tavern V2 Card & JSON Importer</h2>
-                    <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 16px;">Paste character JSON or drop Tavern Card specs below to import instantly into SQLite:</p>
+                    <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 16px;">Paste character JSON or drop Tavern Card specs below to import instantly into your 64-bit HMB vault:</p>
                     
                     <textarea id="importJsonText" rows="12" placeholder='{"name": "...", "description": "...", "personality": "...", "first_mes": "..."}' style="width: 100%; padding: 14px; border-radius: 14px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-glass); color: #fff; font-family: monospace; margin-bottom: 14px;"></textarea>
                     

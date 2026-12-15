@@ -1028,6 +1028,11 @@ async function checkHealth() {
                         <div class="status-tile-sub">100% local synthesis — no cloud API calls</div>
                     </div>
                     <div class="status-tile">
+                        <div class="status-tile-label">64-Bit HMB Storage</div>
+                        <div class="status-tile-val" style="color:#c084fc;">🧠 ${escapeHtml(data.hmb?.format || 'HAVENMEM-64bit-v2')}</div>
+                        <div class="status-tile-sub">${data.hmb ? `${data.hmb.totalRecords} records · ${data.hmb.cognitiveAnchors} cognitive anchors · ${(data.hmb.binaryBytes / 1024).toFixed(1)} KB (${escapeHtml(data.hmb.vaultFile)})` : 'Native 64-bit .hmb binary vault'}</div>
+                    </div>
+                    <div class="status-tile">
                         <div class="status-tile-label">Privacy Vault</div>
                         <div class="status-tile-val" style="color:${data.vault?.hasPin ? '#a78bfa' : '#94a3b8'};">${data.vault?.isLocked ? '🔒 Locked' : data.vault?.hasPin ? '🛡️ PIN Armed (Unlocked)' : '⚪ No PIN Set'}</div>
                         <div class="status-tile-sub">PBKDF2-SHA256 salted PIN lock</div>
@@ -1205,12 +1210,14 @@ async function loadCompanionMemories() {
 async function addCompanionMemory() {
     if (!activeCard) return;
     const input = document.getElementById('newMemoryInput');
+    const catEl = document.getElementById('newMemoryCategory');
     const fact = input?.value.trim() || '';
+    const category = catEl?.value || 'EMOTIONAL';
     if (!fact) return;
     const resp = await fetch(`/api/memories/${encodeURIComponent(activeCard.id)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fact, category: 'important' })
+        body: JSON.stringify({ fact, category })
     });
     if (resp.status === 423) { showVaultLockOverlay(); return; }
     if (input) input.value = '';

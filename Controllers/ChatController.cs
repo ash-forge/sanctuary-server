@@ -228,7 +228,7 @@ public class ChatController : ControllerBase
 
         var loreEntries = await _db.GetLorebooks(cardId);
         var triggeredLore = LorebookEngine.FindTriggeredEntries(userMessage, loreEntries);
-        var memories = await _db.GetMemories(cardId);
+        var memories = await _db.SearchMemoriesSemantic(cardId, userMessage, topK: 8);
 
         var activeOutfit = await _db.GetSetting($"outfit_{cardId}") ?? "faded band tee & denim cutoffs";
         var activeMood = await _db.GetSetting($"mood_{cardId}") ?? "CozyCaring";
@@ -259,6 +259,8 @@ public class ChatController : ControllerBase
         string? messageUuid)
     {
         var cleanReply = SmartSelfieEngine.StripSelfieTags(rawReply);
+        var memEngine = new PartnerMemoryEngine(_db);
+        (cleanReply, _) = await memEngine.CommitRememberTagsAsync(cardId, cleanReply);
 
         string? triggerSelfieUrl = null;
         if (SmartSelfieEngine.ShouldAutoTriggerSelfie(userMessage) || rawReply.Contains("[SELFIE", StringComparison.OrdinalIgnoreCase))

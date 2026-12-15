@@ -46,17 +46,28 @@ public class ApiController : ControllerBase
         var diff = await _sdGen.GetDiagnosticsAsync();
         var voice = await _voice.GetDiagnosticsAsync();
         var vault = await _vault.GetStatusAsync();
+        var hmb = _db.GetHmbStats();
 
         return Ok(new
         {
             status = "online",
             app = "Project Sanctuary Server",
-            version = "2.0.0-sovereign",
+            version = "2.0.0-hmb64",
             privacy = "100%-local-zero-telemetry",
+            storage = "64-bit HMB (HAVENMEM .hmb)",
             ai_status = llm.Healthy ? $"ready ({llm.Engine})" : "offline_standby",
             llm = new { healthy = llm.Healthy, engine = llm.Engine, endpoint = llm.Endpoint, activeModel = llm.ActiveModel },
             diffusion = new { available = diff.Available, engine = diff.Engine, endpoint = diff.Endpoint },
             voice = new { offlineOnly = voice.OfflineOnly, engine = voice.ActiveEngine, available = voice.Available },
+            hmb = new
+            {
+                format = hmb.Format,
+                embeddingDim = hmb.EmbeddingDim,
+                totalRecords = hmb.TotalRecords,
+                cognitiveAnchors = hmb.CognitiveAnchorCount,
+                binaryBytes = hmb.BinaryBytes,
+                vaultFile = Path.GetFileName(hmb.VaultPath)
+            },
             vault = new { hasPin = vault.HasPin, isLocked = vault.IsLocked },
             timestamp = DateTime.UtcNow
         });
@@ -177,14 +188,54 @@ public class ApiController : ControllerBase
         return File(jsonBytes, "application/json", $"{safeName}_TavernV2.json");
     }
 
-    // Per-companion long-term private memory CRUD
-    public record AddMemoryDto(string Fact, string? Category = "important");
+    // Per-companion 64-bit HMB cognitive memory CRUD & semantic search
+    public record AddMemoryDto(string Fact, string? Category = "EPISODIC", string? Concept = null);
+
+    [HttpGet("hmb/stats")]
+    public IActionResult GetHmbStats()
+    {
+        var s = _db.GetHmbStats();
+        return Ok(new
+        {
+            ok = true,
+            format = s.Format,
+            embeddingDim = s.EmbeddingDim,
+            totalRecords = s.TotalRecords,
+            cognitiveAnchors = s.CognitiveAnchorCount,
+            binaryBytes = s.BinaryBytes,
+            vaultFile = Path.GetFileName(s.VaultPath),
+            partitions = s.PartitionCounts
+        });
+    }
+
+    [HttpGet("hmb/search")]
+    public IActionResult SearchHmb([FromQuery] string q, [FromQuery] string? cardId = null, [FromQuery] int topK = 8)
+    {
+        var prefix = string.IsNullOrWhiteSpace(cardId) ? null : $"{cardId}::";
+        var hits = _db.Vault.SearchCognitiveTopK(q ?? "", conceptPrefix: prefix, topK: Math.Clamp(topK, 1, 32), minSimilarity: 0.05);
+        return Ok(new
+        {
+            ok = true,
+            query = q ?? "",
+            count = hits.Count,
+            matches = hits.ConvertAll(h => new
+            {
+                id = (long)h.Anchor.Id,
+                category = h.Anchor.Category,
+                concept = h.Anchor.ConceptName,
+                content = h.Anchor.TextContent,
+                salience = h.Anchor.Weight,
+                score = Math.Round(h.Score, 4),
+                similarity = Math.Round(h.Similarity, 4)
+            })
+        });
+    }
 
     [HttpGet("memories/{cardId}")]
     public async Task<IActionResult> GetCardMemories(string cardId)
     {
         var items = await _db.GetMemoryEntries(cardId);
-        return Ok(new { ok = true, cardId, count = items.Count, memories = items });
+        return Ok(new { ok = true, cardId, storage = "64-bit HMB", count = items.Count, memories = items });
     }
 
     [HttpPost("memories/{cardId}")]
@@ -193,7 +244,8 @@ public class ApiController : ControllerBase
         if (string.IsNullOrWhiteSpace(dto.Fact))
             return BadRequest(new { ok = false, error = "Memory fact is required." });
 
-        await _db.AddMemoryIfUnique(cardId, dto.Fact.Trim(), string.IsNullOrWhiteSpace(dto.Category) ? "important" : dto.Category.Trim());
+        var cat = HmbVaultEngine.NormalizeCognitiveCategory(dto.Category);
+        await _db.AddMemoryIfUnique(cardId, dto.Fact.Trim(), cat, dto.Concept ?? cat);
         var items = await _db.GetMemoryEntries(cardId);
         return Ok(new { ok = true, count = items.Count, memories = items });
     }
@@ -202,14 +254,14 @@ public class ApiController : ControllerBase
     public async Task<IActionResult> DeleteCardMemory(int id)
     {
         var ok = await _db.DeleteMemory(id);
-        return ok ? Ok(new { ok = true }) : NotFound(new { ok = false, error = "Memory not found." });
+        return ok ? Ok(new { ok = true }) : NotFound(new { ok = false, error = "Memory anchor not found." });
     }
 
     [HttpGet("database/stats")]
     public async Task<IActionResult> GetDatabaseStats()
     {
         var stats = await _db.GetDatabaseStats();
-        return Ok(new { ok = true, stats });
+        return Ok(new { ok = true, storage = "64-bit HMB", stats });
     }
 
     [HttpGet("database/table/{tableName}")]
@@ -218,15 +270,16 @@ public class ApiController : ControllerBase
         var clampedLimit = Math.Clamp(limit, 1, 500);
         var clampedOffset = Math.Max(0, offset);
         var rows = await _db.GetTableRows(tableName, clampedLimit, clampedOffset);
-        return Ok(new { ok = true, table = tableName, count = rows.Count, rows });
+        return Ok(new { ok = true, table = tableName, storage = "64-bit HMB", count = rows.Count, rows });
     }
 
     [HttpGet("database/backup")]
     public IActionResult DownloadDatabaseBackup()
     {
-        if (!System.IO.File.Exists(_db.DbPath)) return NotFound("Database file not found.");
-        var stream = System.IO.File.OpenRead(_db.DbPath);
-        return File(stream, "application/octet-stream", $"sanctuary_backup_{DateTime.UtcNow:yyyyMMdd_HHmmss}.db");
+        _db.Vault.Flush();
+        if (!System.IO.File.Exists(_db.DbPath)) return NotFound("64-bit HMB vault file not found.");
+        var bytes = System.IO.File.ReadAllBytes(_db.DbPath);
+        return File(bytes, "application/octet-stream", $"sanctuary_vault_{DateTime.UtcNow:yyyyMMdd_HHmmss}.hmb");
     }
 
     public record GenerateFantasyRequestDto(string Concept);

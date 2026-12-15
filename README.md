@@ -8,6 +8,10 @@ Built as a private, self-hosted alternative to cloud companion platforms (PolyBu
 
 ## ✨ What's New in v2.0
 
+- **Zero-SQLite Native 64-Bit HMB Binary Vault (`sanctuary.hmb`)**:
+  - **Zero External NuGet Dependencies**: Completely replaced SQLite with a pure C# 64-bit **`HAVENMEM` v2 (`0x00020000`)** binary engine (`HmbVaultEngine`) — 100% byte-for-byte binary-compatible with `haven-cpp`, `haven-server-cs`, and `hmb-core.js`.
+  - **128-Dim Semantic Vector Recall**: Companion memories live natively in HMB cognitive partitions (`CORE_IDENTITY`, `EPISODIC`, `SEMANTIC`, `EMOTIONAL`) with cosine similarity + salience scoring, plus autonomic `[REMEMBER: CATEGORY | Title | Content]` tag support and `/api/hmb/search`.
+  - **Atomic Crash-Safe Persistence**: All cards, conversations, lorebooks, diaries, gallery metadata, settings, and PBKDF2 PIN hashes persist atomically in a single portable `.hmb` file.
 - **Bare-Metal Sovereign AI Integration**:
   - **LLM Runtime**: Auto-connects to **[haven-cpp](https://github.com/ssfdre38/haven-cpp)** (`:11436`), local `llama-server` (`:11438`), or **[Haven Server CS](https://github.com/ssfdre38/haven-server-cs)** (`:18799`) via OpenAI-compatible `/v1/chat/completions`, with **real-time SSE token streaming** (`/api/chat/stream`).
   - **Diffusion & Instant Selfies**: Auto-connects to **haven-diff-server** (`:1235`) with structured LoRA injection, plus automatic discovery of checkpoints & LoRAs forged in **[Ash Forge / Diffusion Forge](https://github.com/ash-forge/ash-forge)** (`~/HavenSuite/models/`), keeping legacy `sd-server` (`:7860`) as fallback.
@@ -17,7 +21,7 @@ Built as a private, self-hosted alternative to cloud companion platforms (PolyBu
   - **Hardened LoRA Downloader**: HTTPS-only with DNS-resolved SSRF protection (blocks loopback, RFC1918, CGNAT, and link-local ranges) and strict filename containment.
   - **Zero-Telemetry Response Headers**: `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`.
 - **Deep Companion Continuity & Roleplay UX**:
-  - **Active Long-Term Memory Recall**: Extracts deduplicated personal facts/preferences per character into SQLite and injects them directly into every conversation, with full View/Add/Delete UI.
+  - **Active 64-Bit HMB Memory Recall**: Extracts deduplicated personal facts/preferences per character into native `.hmb` cognitive partitions and semantically recalls them into every conversation, with full View/Add/Delete UI.
   - **Full Message Controls**: Live streaming bubbles, **Regenerate**, **Edit**, **Delete**, and **1-Click Offline Voice** playback.
   - **Tavern V1/V2/V3 Card Support**: Drag-and-drop PNG/JSON import, 1-click JSON export, clone, Fantasy Matrix builder, Lorebooks, Group Roleplay, Secret Diary, Wardrobe, and VRM Stage.
   - **Mobile-Ready Web UI**: Responsive slide-out drawer, `100dvh` safe-area layout, and touch-friendly composer for phones and tablets.
@@ -39,7 +43,7 @@ Open **`http://127.0.0.1:5200`** in your desktop or mobile browser.
 
 ### Optional Environment Overrides
 - `ASPNETCORE_URLS`: Override listen URL/port (e.g. `http://127.0.0.1:5200`).
-- `SANCTUARY_DB_PATH`: Override SQLite database location (defaults to `%APPDATA%/SanctuaryServer/sanctuary.db`).
+- `SANCTUARY_HMB_PATH`: Override 64-bit `.hmb` binary vault location (defaults to `%APPDATA%/SanctuaryServer/sanctuary.hmb`).
 
 ---
 
