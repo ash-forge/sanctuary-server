@@ -1052,7 +1052,7 @@ async function playVoiceText(rawText, btnEl = null, voiceOverride = null) {
 
 async function triggerInstantSelfie() {
     if (!activeCard) return;
-    showToast(`Generating local selfie for ${activeCard.name}…`, 'info', 2500);
+    showToast(`Rendering local portrait for ${activeCard.name} via haven-diff-server…`, 'info', 4500);
     try {
         const resp = await fetch('/api/partner/request-selfie', {
             method: 'POST',
@@ -1065,10 +1065,12 @@ async function triggerInstantSelfie() {
         });
         if (resp.status === 423) { showVaultLockOverlay(); return; }
         const data = await resp.json();
-        if (data.url) {
-            document.querySelector('[data-tab="chat"]')?.click();
+        if (resp.ok && data.ok && data.url) {
+            switchTab('chat');
             renderAssistantMessage(data.message || "Here's a selfie for you! ❤️", data.url);
             showToast('Selfie saved to Private Moments!', 'success');
+        } else {
+            showToast(data.error || `Portrait generation failed (HTTP ${resp.status})`, 'error', 5000);
         }
     } catch (e) {
         showToast('Selfie request error: ' + e.message, 'error');

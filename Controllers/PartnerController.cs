@@ -85,22 +85,34 @@ public class PartnerController : ControllerBase
         var card = await _db.GetCard(cardId) ?? new CharacterCard { Id = cardId, Name = "Riley Jensen" };
         var savedWardrobe = await _db.GetSetting($"outfit_{cardId}") ?? await _db.GetSetting($"wardrobe_{cardId}");
         var outfit = string.IsNullOrWhiteSpace(dto.Outfit) ? (savedWardrobe ?? "cozy comfortable clothes") : dto.Outfit;
-        var setting = string.IsNullOrWhiteSpace(dto.Setting) ? "cozy bedroom" : dto.Setting;
+        var rawSetting = string.IsNullOrWhiteSpace(dto.Setting) ? "cozy bedroom" : dto.Setting;
+        var setting = System.Text.RegularExpressions.Regex.Replace(rawSetting, @"[^\u0020-\u007E]", "").Trim();
+        if (string.IsNullOrWhiteSpace(setting)) setting = "cozy bedroom";
+
         var anchor = string.IsNullOrWhiteSpace(card.VisualAnchor) ? $"1girl, solo, {card.Name}" : card.VisualAnchor;
         var prompt = $"{anchor}, wearing {outfit}, in {setting}, candid mobile selfie, looking at camera, warm affectionate smile";
 
-        string selfieUrl = "/uploads/default_partner_portrait.png";
         var ready = await _sd.IsSdAvailableAsync();
-        if (ready)
+        if (!ready)
         {
-            var (url, err) = await _sd.GenerateImageAsync(prompt, "", 512, 768);
-            if (!string.IsNullOrEmpty(url))
+            return StatusCode(503, new
             {
-                selfieUrl = url;
-            }
+                ok = false,
+                error = "Local diffusion engine (haven-diff-server :1235) is offline. Start Haven Diffusion to render portraits."
+            });
         }
 
-        // Save to Gallery database so it appears in Mobile Gallery tab for this specific companion
+        var (selfieUrl, err) = await _sd.GenerateImageAsync(prompt, "", 512, 640);
+        if (string.IsNullOrWhiteSpace(selfieUrl))
+        {
+            return StatusCode(502, new
+            {
+                ok = false,
+                error = string.IsNullOrWhiteSpace(err) ? "Portrait generation failed." : err
+            });
+        }
+
+        // Save to 64-bit HMB Gallery partition so it appears in Moments & Android app
         var galleryItem = new GalleryItem
         {
             Id = Guid.NewGuid().ToString(),

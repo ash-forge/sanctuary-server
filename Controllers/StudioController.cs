@@ -34,7 +34,7 @@ public class StudioController : ControllerBase
         var ready = await _sd.IsSdAvailableAsync();
         if (!ready)
         {
-            return StatusCode(503, new { error = "Local Stable Diffusion engine (sd-server) is not running on port 7860." });
+            return StatusCode(503, new { error = "Local diffusion engine (haven-diff-server :1235 / sd-server :7860) is not running." });
         }
 
         var charName = string.IsNullOrWhiteSpace(req?.CompanionName) ? "Riley Jensen" : req.CompanionName;

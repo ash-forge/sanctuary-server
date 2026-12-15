@@ -267,9 +267,9 @@ public class ChatController : ControllerBase
         {
             if (await _sd.IsSdAvailableAsync())
             {
-                var wardrobe = await _db.GetSetting($"wardrobe_{cardId}") ?? "casual comfortable clothes";
+                var wardrobe = await _db.GetSetting($"outfit_{cardId}") ?? await _db.GetSetting($"wardrobe_{cardId}") ?? "casual comfortable clothes";
                 var selfiePrompt = await SmartSelfieEngine.GenerateContextualSelfiePromptAsync(rawReply, userMessage, card.VisualAnchor, wardrobe, card.Name);
-                var (selfieUrl, _) = await _sd.GenerateImageAsync(selfiePrompt);
+                var (selfieUrl, _) = await _sd.GenerateImageAsync(selfiePrompt, "", 512, 640);
                 triggerSelfieUrl = selfieUrl;
 
                 if (!string.IsNullOrEmpty(selfieUrl))

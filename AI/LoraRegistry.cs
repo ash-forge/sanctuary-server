@@ -122,9 +122,9 @@ public static class LoraRegistry
         return list;
     }
 
-    public static List<(string Name, float Weight)> ResolveMatchingLoras(string prompt, string? companionContext = null)
+    public static List<(string Name, string FileName, float Weight)> ResolveMatchingLoraDetails(string prompt, string? companionContext = null)
     {
-        var matches = new List<(string Name, float Weight)>();
+        var matches = new List<(string Name, string FileName, float Weight)>();
         var combined = (prompt + " " + (companionContext ?? "")).ToLowerInvariant();
         var installed = GetInstalledLoras();
 
@@ -132,29 +132,32 @@ public static class LoraRegistry
         {
             var futaLora = installed.FirstOrDefault(l => l.Name.Contains("civitai_futanari_sd15", StringComparison.OrdinalIgnoreCase))
                         ?? installed.FirstOrDefault(l => l.Name.Contains("futanari", StringComparison.OrdinalIgnoreCase));
-            if (futaLora != null) matches.Add((futaLora.Name, 0.85f));
+            if (futaLora != null) matches.Add((futaLora.Name, futaLora.FileName, 0.85f));
         }
 
         if (combined.Contains("wings") || combined.Contains("dragon wings") || combined.Contains("bat wings"))
         {
             var wingLora = installed.FirstOrDefault(l => l.Name.Contains("fantasy_wings", StringComparison.OrdinalIgnoreCase));
-            if (wingLora != null) matches.Add((wingLora.Name, 0.75f));
+            if (wingLora != null) matches.Add((wingLora.Name, wingLora.FileName, 0.75f));
         }
 
         if (combined.Contains("armor") || combined.Contains("cuirass") || combined.Contains("pauldrons"))
         {
             var armorLora = installed.FirstOrDefault(l => l.Name.Contains("fantasy_armor", StringComparison.OrdinalIgnoreCase));
-            if (armorLora != null) matches.Add((armorLora.Name, 0.75f));
+            if (armorLora != null) matches.Add((armorLora.Name, armorLora.FileName, 0.75f));
         }
 
         var detailLora = installed.FirstOrDefault(l => l.Name.Contains("detail_slider_v1", StringComparison.OrdinalIgnoreCase));
         if (detailLora != null && !matches.Any(m => m.Name.Contains("detail_slider", StringComparison.OrdinalIgnoreCase)))
         {
-            matches.Add((detailLora.Name, 0.6f));
+            matches.Add((detailLora.Name, detailLora.FileName, 0.6f));
         }
 
         return matches;
     }
+
+    public static List<(string Name, float Weight)> ResolveMatchingLoras(string prompt, string? companionContext = null) =>
+        ResolveMatchingLoraDetails(prompt, companionContext).Select(m => (m.Name, m.Weight)).ToList();
 
     public static string AutoInjectLoras(string prompt, string? companionContext = null)
     {

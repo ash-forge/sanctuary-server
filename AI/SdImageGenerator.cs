@@ -81,6 +81,61 @@ public class SdImageGenerator
         return await GenerateViaLegacySdAsync(prompt, positiveEnhancers, effectiveNeg, width, height);
     }
 
+    private async Task<(string? ModelName, string? ModelFamily, HashSet<string> ServerLoras)> ProbeHavenDiffusionStateAsync()
+    {
+        string? modelName = null;
+        string? modelFamily = null;
+        var serverLoras = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            using var cts = new CancellationTokenSource(1500);
+            using var resp = await _probeHttp.GetAsync($"{HavenDiffusionUrl}/api/telemetry", cts.Token);
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cts.Token));
+                if (doc.RootElement.TryGetProperty("model_name", out var mn)) modelName = mn.GetString();
+                if (doc.RootElement.TryGetProperty("model_family", out var mf)) modelFamily = mf.GetString();
+            }
+        }
+        catch { }
+
+        try
+        {
+            using var cts = new CancellationTokenSource(1500);
+            using var resp = await _probeHttp.GetAsync($"{HavenDiffusionUrl}/api/loras", cts.Token);
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cts.Token));
+                if (doc.RootElement.TryGetProperty("loras", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var el in arr.EnumerateArray())
+                    {
+                        var fn = el.GetString();
+                        if (!string.IsNullOrWhiteSpace(fn)) serverLoras.Add(fn);
+                    }
+                }
+            }
+        }
+        catch { }
+
+        return (modelName, modelFamily, serverLoras);
+    }
+
+    private static bool IsLoraCompatibleWithFamily(string fileName, string? modelFamily)
+    {
+        if (string.IsNullOrWhiteSpace(modelFamily)) return true;
+        var lower = fileName.ToLowerInvariant();
+        var fam = modelFamily.ToLowerInvariant();
+        if (fam.Contains("sd1.5") || fam.Contains("sd15"))
+            return !lower.Contains("xl") && !lower.Contains("pony") && !lower.Contains("flux");
+        if (fam.Contains("sdxl"))
+            return !lower.Contains("sd15") && !lower.Contains("sd1.5") && !lower.Contains("flux");
+        if (fam.Contains("flux"))
+            return lower.Contains("flux");
+        return true;
+    }
+
     private async Task<(string? url, string? error)> GenerateViaHavenDiffusionAsync(
         string prompt,
         string positiveEnhancers,
@@ -88,21 +143,57 @@ public class SdImageGenerator
         int width,
         int height)
     {
+        var (loadedModel, modelFamily, serverLoras) = await ProbeHavenDiffusionStateAsync();
+
+        var effectiveModel = !string.IsNullOrWhiteSpace(loadedModel) && !loadedModel.Equals("none", StringComparison.OrdinalIgnoreCase)
+            ? loadedModel
+            : _sidecar.ActiveModelFileName;
+
+        var isFastModel = !string.IsNullOrWhiteSpace(effectiveModel) &&
+            (effectiveModel.Contains("lcm", StringComparison.OrdinalIgnoreCase) ||
+             effectiveModel.Contains("lightning", StringComparison.OrdinalIgnoreCase) ||
+             effectiveModel.Contains("turbo", StringComparison.OrdinalIgnoreCase) ||
+             effectiveModel.Contains("sdxs", StringComparison.OrdinalIgnoreCase));
+
+        var matchedLoras = LoraRegistry.ResolveMatchingLoraDetails(prompt)
+            .Where(l => (serverLoras.Count == 0 || serverLoras.Contains(l.FileName)) &&
+                        IsLoraCompatibleWithFamily(l.FileName, modelFamily))
+            .ToList();
+
+        var res = await PostHavenDiffusionAsync(prompt, positiveEnhancers, negativePrompt, width, height, isFastModel ? 6 : 12, effectiveModel, matchedLoras);
+        if (res.url != null || matchedLoras.Count == 0)
+            return res;
+
+        // If a LoRA failed to stack cleanly on the active checkpoint, retry once cleanly without LoRAs
+        Console.Error.WriteLine($"[sanctuary-sd] Retrying haven-diff-server without LoRAs after error: {res.error}");
+        return await PostHavenDiffusionAsync(prompt, positiveEnhancers, negativePrompt, width, height, isFastModel ? 6 : 12, effectiveModel, null);
+    }
+
+    private async Task<(string? url, string? error)> PostHavenDiffusionAsync(
+        string prompt,
+        string positiveEnhancers,
+        string negativePrompt,
+        int width,
+        int height,
+        int steps,
+        string? modelName,
+        List<(string Name, string FileName, float Weight)>? loras)
+    {
         try
         {
-            var matchedLoras = LoraRegistry.ResolveMatchingLoras(prompt);
             var payload = new Dictionary<string, object>
             {
                 ["prompt"] = $"{prompt}, {positiveEnhancers}",
                 ["negative_prompt"] = negativePrompt,
                 ["width"] = Math.Clamp(width, 256, 1536),
                 ["height"] = Math.Clamp(height, 256, 1536),
-                ["steps"] = 8
+                ["steps"] = steps,
+                ["autocap"] = true
             };
-            if (!string.IsNullOrWhiteSpace(_sidecar.ActiveModelFileName))
-                payload["model"] = _sidecar.ActiveModelFileName;
-            if (matchedLoras.Count > 0)
-                payload["loras"] = matchedLoras.Select(l => new { name = l.Name, weight = l.Weight }).ToArray();
+            if (!string.IsNullOrWhiteSpace(modelName) && !modelName.Equals("none", StringComparison.OrdinalIgnoreCase))
+                payload["model"] = modelName;
+            if (loras is { Count: > 0 })
+                payload["loras"] = loras.Select(l => new { name = l.FileName, strength = l.Weight }).ToArray();
 
             using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
             using var resp = await _http.PostAsync($"{HavenDiffusionUrl}/v1/images/generations", content);
