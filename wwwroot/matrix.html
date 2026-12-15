@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <title>Sanctuary — Fantasy Matrix Studio</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✨</text></svg>">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
     :root {
@@ -50,12 +51,12 @@
       background: transparent;
     }
 
-    body { background: var(--bg); color: var(--text); padding: 24px; min-height: 100vh; display: flex; flex-direction: column; }
+    body { background: var(--bg); color: var(--text); padding: 24px; min-height: 100vh; display: flex; flex-direction: column; overflow-x: hidden; }
     
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
-    h1 { font-size: 1.6rem; display: flex; align-items: center; gap: 10px; }
-    .badge { background: rgba(236, 72, 153, 0.15); color: var(--accent); padding: 4px 10px; border-radius: 9999px; font-size: 0.8rem; border: 1px solid var(--accent); }
-    .nav-links { display: flex; gap: 16px; font-size: 0.9rem; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+    h1 { font-size: 1.55rem; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .badge { background: rgba(236, 72, 153, 0.15); color: var(--accent); padding: 4px 10px; border-radius: 9999px; font-size: 0.78rem; border: 1px solid var(--accent); white-space: nowrap; }
+    .nav-links { display: flex; gap: 14px; font-size: 0.88rem; flex-wrap: wrap; }
     .nav-links a { color: var(--text-dim); text-decoration: none; transition: color 0.2s; }
     .nav-links a:hover { color: var(--text); }
 
@@ -75,7 +76,7 @@
     .group-header { font-size: 1.05rem; font-weight: 700; color: #f9a8d4; margin: 20px 0 10px; display: flex; align-items: center; gap: 8px; }
     .group-header:first-of-type { margin-top: 0; }
     
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 12px; margin-bottom: 20px; }
     
     .tile { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 14px; cursor: pointer; transition: all 0.2s; user-select: none; display: flex; flex-direction: column; justify-content: space-between; min-height: 90px; }
     .tile:hover { border-color: rgba(236, 72, 153, 0.4); transform: translateY(-2px); box-shadow: 0 4px 16px rgba(0,0,0,0.3); }
@@ -132,7 +133,10 @@
     .detail-text { color: var(--text-dim); line-height: 1.4; }
 
     @media (max-width: 900px) {
-      .studio-layout { grid-template-columns: 1fr; }
+      body { padding: 14px; }
+      h1 { font-size: 1.25rem; }
+      .studio-layout { grid-template-columns: 1fr; gap: 16px; }
+      .summary-card { position: static; }
       .modal-body { grid-template-columns: 1fr; }
     }
   </style>
@@ -142,8 +146,8 @@
     <h1>✨ Fantasy Matrix Studio <span class="badge">Universal Companion Synthesizer</span></h1>
     <div class="nav-links">
       <a href="/">💬 Companion Chat</a>
-      <a href="/database.html" style="color: #ec4899; font-weight: 600;">🗄️ Database Studio</a>
-      <a href="/playground.html">🧠 Raw Playground</a>
+      <a href="/database.html" style="color: #ec4899; font-weight: 600;">🧠 HMB Vault Studio</a>
+      <a href="/playground.html">🧪 Raw Playground</a>
       <a href="/vrm_stage.html">🎭 3D VRM Stage</a>
     </div>
   </header>
@@ -311,7 +315,7 @@
       </div>
       <div class="modal-body">
         <div>
-          <img id="modalAvatar" class="avatar-preview" src="/haven_self_portrait.jpg" alt="Companion Portrait">
+          <img id="modalAvatar" class="avatar-preview" alt="Companion Portrait" style="display:none;">
           <button id="btnDownloadPng" class="btn-primary" style="margin-top: 10px; width: 100%; font-size: 0.85rem;" onclick="downloadTavernCardPng()">🎴 Download Tavern PNG Card</button>
           <button class="btn-secondary" style="margin-top: 6px; width: 100%; font-size: 0.75rem; padding: 6px 10px;" onclick="downloadTavernCardJson()">📄 Download JSON Spec</button>
         </div>
@@ -643,7 +647,11 @@
 
       document.getElementById('modalPersonality').innerText = card.personality || card.description;
       document.getElementById('modalFirstMsg').innerText = card.firstMsg || card.scenario;
-      document.getElementById('modalAvatar').src = card.avatarPath || '/haven_self_portrait.jpg';
+      const avatarEl = document.getElementById('modalAvatar');
+      avatarEl.src = card.avatarPath || '';
+      avatarEl.style.display = card.avatarPath ? 'block' : 'none';
+      const chatLink = document.getElementById('chatLink');
+      if (chatLink && card.id) chatLink.href = '/?card=' + encodeURIComponent(card.id);
       document.getElementById('modalOverlay').style.display = 'flex';
     }
 

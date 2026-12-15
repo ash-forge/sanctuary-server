@@ -4,7 +4,141 @@ let activeTab = 'chat';
 let momentsSubTab = 'photos';
 let vaultState = { hasPin: false, isLocked: false };
 let activeAudioEl = null;
+let currentFilter = 'all';
+let userProfileCache = null;
 
+// ── Toast & Universal Inline Modals (zero alert/confirm/prompt) ────────────
+function showToast(message, type = 'info', durationMs = 3400) {
+    const container = document.getElementById('toastContainer');
+    if (!container) return;
+    const toast = document.createElement('div');
+    toast.className = `toast ${type}`;
+    const icon = type === 'success' ? '✅' : type === 'error' ? '⚠️' : '✨';
+    toast.innerHTML = `<span>${icon}</span><span>${escapeHtml(message)}</span>`;
+    container.appendChild(toast);
+    setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        toast.style.transition = 'opacity 0.2s, transform 0.2s';
+        setTimeout(() => toast.remove(), 220);
+    }, durationMs);
+}
+
+function closeSanctuaryModal() {
+    const el = document.getElementById('sanctuaryModal');
+    if (el) el.style.display = 'none';
+}
+
+function openSanctuaryModal({ title, bodyHtml, actions = [], wide = false }) {
+    const modal = document.getElementById('sanctuaryModal');
+    const box = document.getElementById('sanctuaryModalBox');
+    const titleEl = document.getElementById('sanctuaryModalTitle');
+    const bodyEl = document.getElementById('sanctuaryModalBody');
+    const actEl = document.getElementById('sanctuaryModalActions');
+    if (!modal || !box || !titleEl || !bodyEl || !actEl) return;
+
+    box.className = wide ? 'modal-box wide' : 'modal-box';
+    titleEl.textContent = title;
+    bodyEl.innerHTML = bodyHtml;
+    actEl.innerHTML = '';
+
+    actions.forEach(a => {
+        const btn = document.createElement('button');
+        btn.className = a.className || 'btn btn-outline';
+        btn.textContent = a.label;
+        btn.onclick = () => a.onClick?.();
+        actEl.appendChild(btn);
+    });
+
+    modal.style.display = 'flex';
+}
+
+function openConfirmModal(title, message, confirmLabel, onConfirm, danger = false) {
+    openSanctuaryModal({
+        title,
+        bodyHtml: `<p style="font-size:13.5px; color:var(--text-soft); line-height:1.55;">${escapeHtml(message)}</p>`,
+        actions: [
+            { label: 'Cancel', className: 'btn btn-outline', onClick: closeSanctuaryModal },
+            {
+                label: confirmLabel,
+                className: danger ? 'btn btn-danger-outline' : 'btn btn-primary',
+                onClick: async () => {
+                    closeSanctuaryModal();
+                    await onConfirm();
+                }
+            }
+        ]
+    });
+}
+
+function openPromptModal({ title, label, value = '', placeholder = '', isPassword = false, multiline = false, confirmLabel = 'Save', onConfirm }) {
+    const inputId = 'sanctuaryModalField';
+    const fieldHtml = multiline
+        ? `<textarea id="${inputId}" class="field-textarea" rows="5" placeholder="${escapeAttr(placeholder)}">${escapeHtml(value)}</textarea>`
+        : `<input id="${inputId}" type="${isPassword ? 'password' : 'text'}" class="field-input" style="width:100%;" value="${escapeAttr(value)}" placeholder="${escapeAttr(placeholder)}" autocomplete="off" />`;
+
+    openSanctuaryModal({
+        title,
+        bodyHtml: `
+            <div class="field-group">
+                <label>${escapeHtml(label)}</label>
+                ${fieldHtml}
+            </div>
+        `,
+        actions: [
+            { label: 'Cancel', className: 'btn btn-outline', onClick: closeSanctuaryModal },
+            {
+                label: confirmLabel,
+                className: 'btn btn-primary',
+                onClick: async () => {
+                    const val = document.getElementById(inputId)?.value ?? '';
+                    closeSanctuaryModal();
+                    await onConfirm(val);
+                }
+            }
+        ]
+    });
+
+    setTimeout(() => {
+        const f = document.getElementById(inputId);
+        if (f) {
+            f.focus();
+            if (!multiline) {
+                f.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        const val = f.value ?? '';
+                        closeSanctuaryModal();
+                        onConfirm(val);
+                    }
+                });
+            }
+        }
+    }, 40);
+}
+
+function openLightbox(src) {
+    if (!src) return;
+    const lb = document.getElementById('photoLightbox');
+    const img = document.getElementById('lightboxImg');
+    if (!lb || !img) return;
+    img.src = src;
+    lb.style.display = 'flex';
+}
+
+function closeLightbox() {
+    const lb = document.getElementById('photoLightbox');
+    if (lb) lb.style.display = 'none';
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        closeSanctuaryModal();
+        closeLightbox();
+        closeMobileSidebar();
+    }
+});
+
+// ── Mobile Sidebar & Quick Nav ─────────────────────────────────────────────
 function openMobileSidebar() {
     document.getElementById('mainSidebar')?.classList.add('open');
     document.getElementById('sidebarOverlay')?.classList.add('show');
@@ -17,11 +151,14 @@ function closeMobileSidebar() {
 
 function openStatusTab() {
     document.querySelector('[data-tab="settings"]')?.click();
-    checkHealth();
 }
 
+// ── Initialization ─────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
     setupNavigation();
+    setupAutoResizeTextarea();
+    setupDropZone();
+
     const locked = await checkVaultStatus();
     if (!locked) {
         await loadCards();
@@ -44,10 +181,10 @@ function setupNavigation() {
             if (page) page.classList.add('active');
 
             if (activeTab === 'moments') loadMoments();
-            if (activeTab === 'partner') loadCompanionMemories();
+            if (activeTab === 'partner') loadPartnerWorkspace();
             if (activeTab === 'matrix' && !matrixData) loadFantasyMatrix();
             if (activeTab === 'loras') loadInstalledLoras();
-            if (activeTab === 'settings') checkHealth();
+            if (activeTab === 'settings') { checkHealth(); loadLocalLlmModels(); }
         });
     });
 
@@ -60,14 +197,96 @@ function setupNavigation() {
     });
 }
 
+function setupAutoResizeTextarea() {
+    const ta = document.getElementById('chatInput');
+    if (!ta) return;
+    ta.addEventListener('input', () => {
+        ta.style.height = 'auto';
+        ta.style.height = Math.min(ta.scrollHeight, 120) + 'px';
+    });
+}
+
+// ── Archetypes & Avatars ───────────────────────────────────────────────────
+function getCompanionArchetype(c) {
+    const text = ((c.description || '') + ' ' + (c.visualAnchor || '') + ' ' + (c.name || '')).toLowerCase();
+    if (text.includes('twin') || text.includes('sisters') || text.includes('duo') || text.includes('2girls'))
+        return { key: 'twins', label: '👯‍♀️ Twins & Duos', color: '#f43f5e', grad: 'linear-gradient(135deg, #f43f5e, #f59e0b)' };
+    if (text.includes('futa') || text.includes('intersex') || text.includes('herm'))
+        return { key: 'futa', label: '🍆 Futa & Intersex', color: '#a855f7', grad: 'linear-gradient(135deg, #9333ea, #ec4899)' };
+    if (text.includes('kitsune') || text.includes('fox') || text.includes('cat') || text.includes('neko') || text.includes('kemono') || text.includes('wolf'))
+        return { key: 'kemono', label: '🦊 Kitsune & Neko', color: '#f59e0b', grad: 'linear-gradient(135deg, #f59e0b, #ea580c)' };
+    if (text.includes('succubus') || text.includes('demon') || text.includes('vampire') || text.includes('horns'))
+        return { key: 'demon', label: '🧛‍♀️ Vampire & Demon', color: '#ef4444', grad: 'linear-gradient(135deg, #dc2626, #9333ea)' };
+    if (text.includes('dragon') || text.includes('monster') || text.includes('scaled') || text.includes('lamia'))
+        return { key: 'dragon', label: '🐉 Dragon & Monster', color: '#f97316', grad: 'linear-gradient(135deg, #f97316, #dc2626)' };
+    if (text.includes('elf') || text.includes('mermaid') || text.includes('siren') || text.includes('angel'))
+        return { key: 'mythic', label: '🧝‍♀️ Elf & Siren', color: '#14b8a6', grad: 'linear-gradient(135deg, #14b8a6, #6366f1)' };
+    if (text.includes('alien') || text.includes('android') || text.includes('cyborg') || text.includes('extraterrestrial') || text.includes('gynoid'))
+        return { key: 'scifi', label: '👽 Alien & Sci-Fi', color: '#06b6d4', grad: 'linear-gradient(135deg, #06b6d4, #8b5cf6)' };
+    if (text.includes('tomboy') || text.includes('mechanic'))
+        return { key: 'human', label: '🔧 Tomboy Partner', color: '#10b981', grad: 'linear-gradient(135deg, #10b981, #0ea5e9)' };
+    if (text.includes('hacker') || text.includes('cyber'))
+        return { key: 'human', label: '💻 Hacker Partner', color: '#6366f1', grad: 'linear-gradient(135deg, #6366f1, #ec4899)' };
+    return { key: 'human', label: '💖 Virtual Partner', color: '#ec4899', grad: 'linear-gradient(135deg, #8b5cf6, #ec4899)' };
+}
+
+function hasValidAvatarUrl(card) {
+    const p = (card?.avatarPath || '').trim();
+    if (!p || p === '/images/default_avatar.png' || p === 'null' || p === 'undefined') return false;
+    return p.startsWith('/') || p.startsWith('http://') || p.startsWith('https://') || p.startsWith('data:image/');
+}
+
+function getInitials(name) {
+    if (!name) return '💖';
+    const parts = name.trim().split(/\s+/);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return name.trim().charAt(0).toUpperCase();
+}
+
+function populateAvatarEl(el, card) {
+    if (!el || !card) return;
+    const arch = getCompanionArchetype(card);
+    el.style.background = arch.grad;
+    const initials = getInitials(card.name);
+
+    if (hasValidAvatarUrl(card)) {
+        el.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = card.avatarPath;
+        img.alt = card.name || 'Companion';
+        img.onerror = () => {
+            el.innerHTML = '';
+            el.textContent = initials;
+        };
+        el.appendChild(img);
+    } else {
+        el.textContent = initials;
+    }
+}
+
+// ── Cards & Sidebar ────────────────────────────────────────────────────────
 async function loadCards() {
     try {
         const resp = await fetch('/api/cards');
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
         cards = await resp.json();
         if (!cards || cards.length === 0) {
             cards = [{ id: 'default_card', name: 'Riley Jensen', tagline: 'Devoted Virtual Partner', visualAnchor: '1girl, athletic tomboy', voiceModel: 'af_bella' }];
         }
-        if (!activeCard) activeCard = cards[0];
+
+        const params = new URLSearchParams(window.location.search);
+        const requestedId = params.get('card');
+        if (requestedId) {
+            const match = cards.find(c => c.id === requestedId);
+            if (match) activeCard = match;
+            window.history.replaceState({}, '', '/');
+        }
+        if (activeCard) {
+            const refreshed = cards.find(c => c.id === activeCard.id);
+            activeCard = refreshed || cards[0];
+        } else {
+            activeCard = cards[0];
+        }
 
         renderCompanionPills();
         renderLoungeCards();
@@ -75,49 +294,57 @@ async function loadCards() {
         await loadChatHistory();
     } catch (e) {
         console.error('Failed to load cards:', e);
+        showToast('Could not load companions from Sanctuary.', 'error');
     }
 }
 
 function renderCompanionPills() {
     const container = document.getElementById('companionPillsList');
+    const countBadge = document.getElementById('companionCountBadge');
+    const query = (document.getElementById('sidebarCompanionSearch')?.value || '').toLowerCase().trim();
     if (!container) return;
     container.innerHTML = '';
 
-    cards.forEach(c => {
+    if (countBadge) countBadge.textContent = String(cards.length);
+
+    const visible = query
+        ? cards.filter(c =>
+            (c.name || '').toLowerCase().includes(query) ||
+            (c.tagline || '').toLowerCase().includes(query) ||
+            (c.description || '').toLowerCase().includes(query))
+        : cards;
+
+    if (visible.length === 0) {
+        container.innerHTML = '<div style="font-size:12px; color:var(--text-muted); padding:8px; text-align:center;">No matching companions.</div>';
+        return;
+    }
+
+    visible.forEach(c => {
         const isCurrent = activeCard && activeCard.id === c.id;
         const div = document.createElement('div');
         div.className = `companion-pill ${isCurrent ? 'active' : ''}`;
-        div.innerHTML = `
-            <div class="companion-avatar-tiny">${c.name.charAt(0)}</div>
-            <div>
-                <div style="font-weight:600; font-size:13px; color:#fff;">${escapeHtml(c.name)}</div>
-                <div style="font-size:10px; color:#94a3b8;">${escapeHtml(c.tagline || 'Companion')}</div>
-            </div>
+
+        const av = document.createElement('div');
+        av.className = 'companion-avatar-tiny';
+        populateAvatarEl(av, c);
+
+        const meta = document.createElement('div');
+        meta.className = 'companion-pill-meta';
+        meta.innerHTML = `
+            <div class="companion-pill-name">${escapeHtml(c.name)}</div>
+            <div class="companion-pill-tag">${escapeHtml(c.tagline || 'Companion')}</div>
         `;
+
+        div.appendChild(av);
+        div.appendChild(meta);
         div.onclick = () => selectCompanion(c);
         container.appendChild(div);
     });
 }
 
-let currentFilter = 'all';
-
-function getCompanionArchetype(c) {
-    const text = ((c.description || '') + ' ' + (c.visualAnchor || '') + ' ' + (c.name || '')).toLowerCase();
-    if (text.includes('twin') || text.includes('sisters') || text.includes('duo') || text.includes('2girls')) return { key: 'twins', label: '👯‍♀️ Twins & Duos', color: '#f43f5e' };
-    if (text.includes('futa') || text.includes('intersex') || text.includes('herm')) return { key: 'futa', label: '🍆 Futa & Intersex', color: '#a855f7' };
-    if (text.includes('kitsune') || text.includes('fox') || text.includes('cat') || text.includes('neko') || text.includes('kemono') || text.includes('wolf')) return { key: 'kemono', label: '🦊 Kitsune & Neko', color: '#f59e0b' };
-    if (text.includes('succubus') || text.includes('demon') || text.includes('vampire') || text.includes('horns')) return { key: 'demon', label: '🧛‍♀️ Vampire & Demon', color: '#ef4444' };
-    if (text.includes('dragon') || text.includes('monster') || text.includes('scaled') || text.includes('lamia')) return { key: 'dragon', label: '🐉 Dragon & Monster', color: '#f97316' };
-    if (text.includes('elf') || text.includes('mermaid') || text.includes('siren') || text.includes('angel')) return { key: 'mythic', label: '🧝‍♀️ Elf & Siren', color: '#14b8a6' };
-    if (text.includes('alien') || text.includes('android') || text.includes('cyborg') || text.includes('extraterrestrial') || text.includes('gynoid')) return { key: 'scifi', label: '👽 Alien & Sci-Fi', color: '#06b6d4' };
-    if (text.includes('tomboy') || text.includes('mechanic')) return { key: 'human', label: '🔧 Tomboy Partner', color: '#10b981' };
-    if (text.includes('hacker') || text.includes('cyber')) return { key: 'human', label: '💻 Hacker Partner', color: '#6366f1' };
-    return { key: 'human', label: '💖 Virtual Partner', color: '#ec4899' };
-}
-
 function filterLounge(filterKey) {
     currentFilter = filterKey;
-    document.querySelectorAll('.chip').forEach(ch => ch.classList.remove('active-chip'));
+    document.querySelectorAll('#loungeFilterChips .chip').forEach(ch => ch.classList.remove('active-chip'));
     const target = document.getElementById('filter-' + filterKey);
     if (target) target.classList.add('active-chip');
     renderLoungeCards();
@@ -126,11 +353,15 @@ function filterLounge(filterKey) {
 async function createCustomFantasy() {
     const input = document.getElementById('customFantasyInput');
     const concept = input.value.trim();
-    if (!concept) return;
+    if (!concept) {
+        showToast('Describe a fantasy concept first!', 'info');
+        input.focus();
+        return;
+    }
 
     const btn = document.getElementById('btnCreateFantasy');
     btn.disabled = true;
-    btn.innerText = 'Manifesting Fantasy... ✨';
+    btn.innerText = 'Manifesting... ✨';
 
     try {
         const resp = await fetch('/api/cards/generate-fantasy', {
@@ -138,17 +369,19 @@ async function createCustomFantasy() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ concept })
         });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
         const data = await resp.json();
         if (data.ok && data.card) {
             input.value = '';
             await loadCards();
             selectCompanion(data.card);
             document.querySelector('[data-tab="chat"]').click();
+            showToast(`Manifested ${data.card.name} into your 64-bit HMB vault!`, 'success');
         } else {
-            alert('Generation error: ' + (data.error || 'Failed to create fantasy companion.'));
+            showToast(data.error || 'Failed to generate companion.', 'error');
         }
     } catch (e) {
-        alert('Network error: ' + e.message);
+        showToast('Network error: ' + e.message, 'error');
     } finally {
         btn.disabled = false;
         btn.innerText = 'Generate Fantasy ✨';
@@ -159,31 +392,32 @@ async function handleCardFileUpload(files) {
     if (!files || files.length === 0) return;
     const file = files[0];
     const dropZone = document.getElementById('cardDropZone');
-    if (dropZone) dropZone.innerHTML = `<div style="font-size: 15px; color: #c084fc; font-weight: 700;">✨ Analyzing & Ingesting "${escapeHtml(file.name)}"...</div>`;
+    if (dropZone) {
+        dropZone.innerHTML = `<div style="font-size: 14.5px; color: #c084fc; font-weight: 700;">✨ Analyzing &amp; Ingesting "${escapeHtml(file.name)}"...</div>`;
+    }
 
     const formData = new FormData();
     formData.append('file', file);
 
     try {
-        const resp = await fetch('/api/cards/upload', {
-            method: 'POST',
-            body: formData
-        });
+        const resp = await fetch('/api/cards/upload', { method: 'POST', body: formData });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
         const data = await resp.json();
         if (data.ok && data.card) {
             await loadCards();
             selectCompanion(data.card);
             document.querySelector('[data-tab="chat"]').click();
+            showToast(`Imported "${data.card.name}" into 64-bit HMB!`, 'success');
         } else {
-            alert('Import error: ' + (data.error || 'Failed to parse card metadata.'));
+            showToast(data.error || 'Failed to parse card metadata.', 'error');
         }
     } catch (e) {
-        alert('Network error during card upload: ' + e.message);
+        showToast('Upload error: ' + e.message, 'error');
     } finally {
         if (dropZone) {
             dropZone.innerHTML = `
-                <div style="font-size: 16px; font-weight: 700; margin-bottom: 4px; color: #c084fc;">📥 Drag & Drop Any Character Card (.PNG or .JSON)</div>
-                <div style="font-size: 12px; color: var(--text-muted);">Supports all Tavern V1/V2/V3, Chub, SillyTavern, JanitorAI, & custom archetypes. Click or drop to import instantly.</div>
+                <div style="font-size: 15px; font-weight: 700; margin-bottom: 3px; color: #c084fc;">📥 Drag &amp; Drop Character Card (.PNG or .JSON)</div>
+                <div style="font-size: 12px; color: var(--text-muted);">Supports Tavern V1/V2/V3, Chub, SillyTavern &amp; Sanctuary specs. Click or drop to import directly into 64-bit HMB.</div>
                 <input type="file" id="cardFileInput" accept=".png,.json,.card" style="display: none;" onchange="handleCardFileUpload(this.files)" />
             `;
         }
@@ -197,50 +431,50 @@ function renderLoungeCards() {
 
     const filteredCards = cards.filter(c => {
         if (currentFilter === 'all') return true;
-        const arch = getCompanionArchetype(c);
-        return arch.key === currentFilter;
+        return getCompanionArchetype(c).key === currentFilter;
     });
 
     if (filteredCards.length === 0) {
-        grid.innerHTML = `<div style="grid-column: 1/-1; color: var(--text-muted); text-align: center; padding: 30px;">No companions found for this fantasy category. Import one via the Tavern Importer!</div>`;
+        grid.innerHTML = `<div class="empty-state">No companions in this category yet. Generate one above or import a Tavern PNG/JSON card!</div>`;
         return;
     }
 
     filteredCards.forEach(c => {
         const arch = getCompanionArchetype(c);
         const cardDiv = document.createElement('div');
-        cardDiv.className = 'card-hero';
-        
+        cardDiv.className = 'card-hero interactive';
+        cardDiv.onclick = (e) => {
+            if (e.target.closest('button')) return;
+            startChatWith(c.id);
+        };
+
+        const top = document.createElement('div');
+        top.className = 'lounge-card-top';
+
         const avatar = document.createElement('div');
         avatar.className = 'card-avatar-lg';
-        avatar.textContent = c.name ? c.name.charAt(0) : '💖';
+        populateAvatarEl(avatar, c);
 
-        const topRow = document.createElement('div');
-        topRow.style.cssText = 'display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;';
-        
-        const nameH3 = document.createElement('h3');
-        nameH3.style.cssText = 'font-size:18px; font-weight:700; color:#fff;';
-        nameH3.textContent = c.name;
+        const titles = document.createElement('div');
+        titles.className = 'lounge-card-titles';
+        titles.innerHTML = `
+            <div class="lounge-card-name">${escapeHtml(c.name)}</div>
+            <div class="lounge-card-tagline">${escapeHtml(c.tagline || 'Virtual Partner')}</div>
+        `;
+        top.appendChild(avatar);
+        top.appendChild(titles);
 
         const badge = document.createElement('span');
-        badge.style.cssText = `background:rgba(236,72,153,0.2); color:${arch.color}; border:1px solid ${arch.color}66; font-size:10px; font-weight:bold; padding:3px 8px; border-radius:8px;`;
+        badge.className = 'archetype-pill';
+        badge.style.cssText = `background:${arch.color}22; color:${arch.color}; border:1px solid ${arch.color}55;`;
         badge.textContent = arch.label;
 
-        topRow.appendChild(nameH3);
-        topRow.appendChild(badge);
-
-        const tagP = document.createElement('p');
-        tagP.style.cssText = 'font-size:12px; color:#94a3b8; margin-bottom:12px;';
-        tagP.textContent = c.tagline || 'Virtual Partner';
-
         const descP = document.createElement('p');
-        descP.style.cssText = 'font-size:13px; color:#cbd5e1; line-height:1.5; margin-bottom:16px;';
-        const descText = (c.description || '').substring(0, 110);
-        descP.textContent = descText + (descText.length >= 110 ? '...' : '');
+        descP.className = 'lounge-card-desc';
+        descP.textContent = c.description || 'Private sovereign companion stored locally in 64-bit HMB.';
 
         const actionsDiv = document.createElement('div');
-        actionsDiv.style.display = 'flex';
-        actionsDiv.style.gap = '10px';
+        actionsDiv.style.cssText = 'display:flex; gap:8px; margin-top:auto;';
 
         const chatBtn = document.createElement('button');
         chatBtn.className = 'btn btn-primary';
@@ -248,15 +482,60 @@ function renderLoungeCards() {
         chatBtn.textContent = '💬 Chat Now';
         chatBtn.onclick = () => startChatWith(c.id);
 
-        actionsDiv.appendChild(chatBtn);
+        const bioBtn = document.createElement('button');
+        bioBtn.className = 'btn btn-outline';
+        bioBtn.textContent = 'ℹ️ Bio';
+        bioBtn.onclick = () => openCompanionBioModal(c);
 
-        cardDiv.appendChild(avatar);
-        cardDiv.appendChild(topRow);
-        cardDiv.appendChild(tagP);
+        actionsDiv.appendChild(chatBtn);
+        actionsDiv.appendChild(bioBtn);
+
+        cardDiv.appendChild(top);
+        cardDiv.appendChild(badge);
         cardDiv.appendChild(descP);
         cardDiv.appendChild(actionsDiv);
 
         grid.appendChild(cardDiv);
+    });
+}
+
+function openCompanionBioModal(card = activeCard) {
+    if (!card) return;
+    const arch = getCompanionArchetype(card);
+    openSanctuaryModal({
+        title: `${card.name}`,
+        wide: true,
+        bodyHtml: `
+            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:4px;">
+                <span class="archetype-pill" style="margin:0; background:${arch.color}22; color:${arch.color}; border:1px solid ${arch.color}55;">${escapeHtml(arch.label)}</span>
+                <span class="source-pill">🔊 ${escapeHtml(card.voiceModel || 'af_heart')}</span>
+            </div>
+            ${card.tagline ? `<div style="font-size:14px; font-weight:600; color:#f9a8d4;">${escapeHtml(card.tagline)}</div>` : ''}
+            <div class="field-group">
+                <label>Description</label>
+                <div style="font-size:13px; color:var(--text-soft); line-height:1.55; background:rgba(0,0,0,0.3); padding:10px 12px; border-radius:10px;">${escapeHtml(card.description || '—')}</div>
+            </div>
+            ${card.personality ? `
+            <div class="field-group">
+                <label>Personality</label>
+                <div style="font-size:13px; color:var(--text-soft); line-height:1.5; background:rgba(0,0,0,0.3); padding:10px 12px; border-radius:10px;">${escapeHtml(card.personality)}</div>
+            </div>` : ''}
+            ${card.scenario ? `
+            <div class="field-group">
+                <label>Scenario</label>
+                <div style="font-size:13px; color:var(--text-soft); line-height:1.5; background:rgba(0,0,0,0.3); padding:10px 12px; border-radius:10px;">${escapeHtml(card.scenario)}</div>
+            </div>` : ''}
+            ${card.visualAnchor ? `
+            <div class="field-group">
+                <label>Visual Anchor (SD Prompt)</label>
+                <div style="font-size:12px; font-family:monospace; color:#cbd5e1; background:rgba(0,0,0,0.35); padding:9px 12px; border-radius:10px;">${escapeHtml(card.visualAnchor)}</div>
+            </div>` : ''}
+        `,
+        actions: [
+            { label: '🧠 Edit in HMB Studio', className: 'btn btn-outline', onClick: () => { window.location.href = '/database.html'; } },
+            { label: '💬 Chat', className: 'btn btn-primary', onClick: () => { closeSanctuaryModal(); startChatWith(card.id); } },
+            { label: 'Close', className: 'btn btn-outline', onClick: closeSanctuaryModal }
+        ]
     });
 }
 
@@ -266,14 +545,15 @@ function selectCompanion(c) {
     renderCompanionPills();
     updateActiveCompanionHeader();
     loadChatHistory();
-    if (activeTab === 'partner') loadCompanionMemories();
+    if (activeTab === 'partner') loadPartnerWorkspace();
+    if (activeTab === 'moments') loadMoments();
 }
 
 function startChatWith(cardId) {
     const found = cards.find(x => x.id === cardId);
     if (found) {
         selectCompanion(found);
-        document.querySelector('[data-tab="chat"]').click();
+        document.querySelector('[data-tab="chat"]')?.click();
     }
 }
 
@@ -284,14 +564,14 @@ function updateCompanionAtmosphere(card) {
     if (!layout) return;
 
     const gradients = {
-        twins: 'radial-gradient(circle at 80% 20%, rgba(245, 158, 11, 0.18), transparent 45%), radial-gradient(circle at 20% 80%, rgba(225, 29, 72, 0.15), transparent 45%)',
-        futa: 'radial-gradient(circle at 80% 20%, rgba(168, 85, 247, 0.20), transparent 45%), radial-gradient(circle at 20% 80%, rgba(236, 72, 153, 0.15), transparent 45%)',
-        kemono: 'radial-gradient(circle at 80% 20%, rgba(245, 158, 11, 0.18), transparent 45%), radial-gradient(circle at 20% 80%, rgba(234, 88, 12, 0.14), transparent 45%)',
-        demon: 'radial-gradient(circle at 80% 20%, rgba(239, 68, 68, 0.20), transparent 45%), radial-gradient(circle at 20% 80%, rgba(147, 51, 234, 0.16), transparent 45%)',
-        dragon: 'radial-gradient(circle at 80% 20%, rgba(249, 115, 22, 0.20), transparent 45%), radial-gradient(circle at 20% 80%, rgba(220, 38, 38, 0.16), transparent 45%)',
-        mythic: 'radial-gradient(circle at 80% 20%, rgba(20, 184, 166, 0.18), transparent 45%), radial-gradient(circle at 20% 80%, rgba(99, 102, 241, 0.16), transparent 45%)',
-        scifi: 'radial-gradient(circle at 80% 20%, rgba(6, 182, 212, 0.20), transparent 45%), radial-gradient(circle at 20% 80%, rgba(139, 92, 246, 0.16), transparent 45%)',
-        human: 'radial-gradient(circle at 80% 20%, rgba(236, 72, 153, 0.16), transparent 45%), radial-gradient(circle at 20% 80%, rgba(139, 92, 246, 0.14), transparent 45%)'
+        twins: 'radial-gradient(circle at 80% 18%, rgba(245, 158, 11, 0.16), transparent 45%), radial-gradient(circle at 20% 82%, rgba(225, 29, 72, 0.14), transparent 45%)',
+        futa: 'radial-gradient(circle at 80% 18%, rgba(168, 85, 247, 0.18), transparent 45%), radial-gradient(circle at 20% 82%, rgba(236, 72, 153, 0.14), transparent 45%)',
+        kemono: 'radial-gradient(circle at 80% 18%, rgba(245, 158, 11, 0.16), transparent 45%), radial-gradient(circle at 20% 82%, rgba(234, 88, 12, 0.13), transparent 45%)',
+        demon: 'radial-gradient(circle at 80% 18%, rgba(239, 68, 68, 0.18), transparent 45%), radial-gradient(circle at 20% 82%, rgba(147, 51, 234, 0.15), transparent 45%)',
+        dragon: 'radial-gradient(circle at 80% 18%, rgba(249, 115, 22, 0.18), transparent 45%), radial-gradient(circle at 20% 82%, rgba(220, 38, 38, 0.15), transparent 45%)',
+        mythic: 'radial-gradient(circle at 80% 18%, rgba(20, 184, 166, 0.16), transparent 45%), radial-gradient(circle at 20% 82%, rgba(99, 102, 241, 0.15), transparent 45%)',
+        scifi: 'radial-gradient(circle at 80% 18%, rgba(6, 182, 212, 0.18), transparent 45%), radial-gradient(circle at 20% 82%, rgba(139, 92, 246, 0.15), transparent 45%)',
+        human: 'radial-gradient(circle at 80% 18%, rgba(139, 92, 246, 0.15), transparent 45%), radial-gradient(circle at 20% 82%, rgba(236, 72, 153, 0.13), transparent 45%)'
     };
 
     layout.style.background = gradients[arch.key] || gradients.human;
@@ -300,28 +580,26 @@ function updateCompanionAtmosphere(card) {
 function updateActiveCompanionHeader() {
     if (!activeCard) return;
     const arch = getCompanionArchetype(activeCard);
-    document.getElementById('headerAvatar').innerText = activeCard.name.charAt(0);
-    document.getElementById('headerName').innerText = activeCard.name;
-    document.getElementById('headerStatus').innerHTML = `<span style="color:${arch.color}; font-weight:700;">${arch.label}</span> • 💖 100% Unconstrained Devotion`;
+    populateAvatarEl(document.getElementById('headerAvatar'), activeCard);
+    document.getElementById('headerName').textContent = activeCard.name;
+    document.getElementById('headerStatus').innerHTML = `<span style="color:${arch.color}; font-weight:700;">${escapeHtml(arch.label)}</span> · 💖 Sovereign Local Bond`;
     updateCompanionAtmosphere(activeCard);
 }
 
+// ── Chat History, SSE Streaming & Message Actions ──────────────────────────
 async function loadChatHistory() {
     if (!activeCard) return;
     const history = document.getElementById('messageHistory');
-    history.innerHTML = '<div style="color:var(--text-muted); font-size:12px; text-align:center; padding:10px;">Loading private conversation...</div>';
+    history.innerHTML = '<div style="color:var(--text-muted); font-size:12px; text-align:center; padding:12px;">Loading private conversation from 64-bit HMB...</div>';
 
     try {
-        const resp = await fetch(`/api/chat/history/session_${activeCard.id}`);
+        const resp = await fetch(`/api/chat/history/session_${encodeURIComponent(activeCard.id)}`);
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
         const list = await resp.json();
         history.innerHTML = '';
 
         if (!list || list.length === 0) {
-            if (activeCard.firstMsg) {
-                renderAssistantMessage(activeCard.firstMsg, null, null);
-            } else {
-                renderAssistantMessage(`Hey babe! I'm right here with you. What's on your mind? ❤️`, null, null);
-            }
+            renderAssistantMessage(activeCard.firstMsg || `Hey! I'm right here with you. What's on your mind? ❤️`, null, null, false);
         } else {
             list.forEach((msg, idx) => {
                 const isLast = idx === list.length - 1;
@@ -333,34 +611,24 @@ async function loadChatHistory() {
             });
         }
         history.scrollTop = history.scrollHeight;
-    } catch (e) {
-        history.innerHTML = '<div style="color:var(--text-muted);">Standby. Ready to chat.</div>';
+    } catch {
+        history.innerHTML = '<div style="color:var(--text-muted); font-size:13px; text-align:center; padding:20px;">Standby. Ready to chat privately on your hardware.</div>';
     }
 }
 
 function formatNarrativeText(text) {
     if (!text) return '';
     let clean = text.replace(/\r\n/g, '\n').replace(/\\n/g, '\n').replace(/<pause>/g, '');
-
-    // Escape basic HTML characters (except quotes which we format next)
     let safe = clean
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
 
-    // 1. Format spoken dialogue in quotes FIRST (so inserted HTML attributes aren't matched)
     safe = safe.replace(/"([^"]+)"/g, '<span class="quote-text">"$1"</span>');
     safe = safe.replace(/“([^”]+)”/g, '<span class="quote-text">“$1”</span>');
-
-    // 2. Format multi-companion speaker headers **Name**:
     safe = safe.replace(/\*\*([^*]+)\*\*:/g, '<div class="speaker-tag">👯‍♀️ $1</div>');
-
-    // 3. Format sensory prose & actions in asterisks *action*
     safe = safe.replace(/\*([^*]+)\*/g, '<span class="action-text">*$1*</span>');
-
-    // 4. Format newlines into distinct paragraphs
     safe = safe.replace(/\n\n+/g, '<br><br>').replace(/\n/g, '<br>');
-
     return safe;
 }
 
@@ -400,7 +668,7 @@ function renderUserMessage(text, messageId = null) {
 
     const body = document.createElement('div');
     body.className = 'msg-text';
-    body.innerHTML = escapeHtml(text);
+    body.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
 
     div.appendChild(header);
     div.appendChild(body);
@@ -471,8 +739,10 @@ function renderAssistantMessage(text, imageUrl, messageId = null, allowRegen = f
     if (imageUrl && imageUrl !== 'null' && imageUrl !== 'undefined' && imageUrl.trim() !== '' && !imageUrl.endsWith('/null')) {
         const selfieDiv = document.createElement('div');
         selfieDiv.className = 'msg-selfie';
+        selfieDiv.onclick = () => openLightbox(imageUrl);
         const img = document.createElement('img');
         img.src = imageUrl;
+        img.alt = 'Companion moment';
         img.onerror = () => selfieDiv.remove();
         selfieDiv.appendChild(img);
         div.appendChild(selfieDiv);
@@ -491,13 +761,14 @@ async function sendMessage() {
 
     const userBubble = renderUserMessage(text);
     input.value = '';
+    input.style.height = 'auto';
     if (sendBtn) sendBtn.disabled = true;
 
     const history = document.getElementById('messageHistory');
     const streamDiv = document.createElement('div');
     streamDiv.className = 'msg-bubble assistant';
     streamDiv.innerHTML = `
-        <div class="msg-header"><span class="msg-author">${escapeHtml(activeCard.name)}</span><span style="font-size:11px; color:var(--text-muted);" class="stream-status">streaming…</span></div>
+        <div class="msg-header"><span class="msg-author">${escapeHtml(activeCard.name)}</span><span style="font-size:11px; color:var(--text-muted);">streaming locally…</span></div>
         <div class="msg-text"><em style="color:#f472b6;">thinking privately on your hardware…</em></div>
     `;
     history.appendChild(streamDiv);
@@ -517,15 +788,8 @@ async function sendMessage() {
             })
         });
 
-        if (resp.status === 423) {
-            streamDiv.remove();
-            showVaultLockOverlay();
-            return;
-        }
-
-        if (!resp.ok || !resp.body) {
-            throw new Error(`HTTP ${resp.status}`);
-        }
+        if (resp.status === 423) { streamDiv.remove(); showVaultLockOverlay(); return; }
+        if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`);
 
         const reader = resp.body.getReader();
         const decoder = new TextDecoder();
@@ -561,8 +825,7 @@ async function sendMessage() {
         streamDiv.remove();
         const replyText = finalEvent?.reply || streamedText || "I'm right here with you.";
         renderAssistantMessage(replyText, finalEvent?.selfieUrl || null, finalEvent?.messageId || null, true);
-    } catch (e) {
-        // Fallback to classic /api/chat/send
+    } catch {
         try {
             const resp = await fetch('/api/chat/send', {
                 method: 'POST',
@@ -573,25 +836,42 @@ async function sendMessage() {
                     message: text
                 })
             });
-            if (resp.status === 423) {
-                streamDiv.remove();
-                showVaultLockOverlay();
-                return;
-            }
+            if (resp.status === 423) { streamDiv.remove(); showVaultLockOverlay(); return; }
             const data = await resp.json();
             streamDiv.remove();
             renderAssistantMessage(data.reply, data.selfieUrl, data.messageId, true);
         } catch (err2) {
             streamDiv.remove();
-            alert('Network error: ' + err2.message);
+            showToast('Chat error: ' + err2.message, 'error');
         }
     } finally {
         if (sendBtn) sendBtn.disabled = false;
     }
 }
 
+function confirmResetChat() {
+    if (!activeCard) return;
+    openConfirmModal(
+        'Reset Private Chat',
+        `Clear all chat messages with ${activeCard.name}? Her 64-bit HMB cognitive memories and character card will remain intact.`,
+        '🧹 Clear Chat',
+        async () => {
+            try {
+                const resp = await fetch(`/api/chat/reset/${encodeURIComponent(activeCard.id)}`, { method: 'POST' });
+                if (resp.status === 423) { showVaultLockOverlay(); return; }
+                await loadChatHistory();
+                showToast(`Started a fresh chat with ${activeCard.name}.`, 'success');
+            } catch (e) {
+                showToast('Reset error: ' + e.message, 'error');
+            }
+        },
+        true
+    );
+}
+
 async function regenerateLastReply() {
     if (!activeCard) return;
+    showToast('Regenerating locally…', 'info', 2000);
     try {
         const resp = await fetch('/api/chat/regenerate', {
             method: 'POST',
@@ -606,46 +886,65 @@ async function regenerateLastReply() {
         if (data.ok) {
             await loadChatHistory();
         } else {
-            alert(data.error || 'Could not regenerate response.');
+            showToast(data.error || 'Could not regenerate response.', 'error');
         }
     } catch (e) {
-        alert('Regenerate error: ' + e.message);
+        showToast('Regenerate error: ' + e.message, 'error');
     }
 }
 
-async function deleteChatMessage(messageId) {
-    if (!confirm('Delete this message from your local history?')) return;
-    try {
-        const resp = await fetch(`/api/chat/message/${messageId}`, { method: 'DELETE' });
-        if (resp.status === 423) { showVaultLockOverlay(); return; }
-        await loadChatHistory();
-    } catch (e) {
-        alert('Delete error: ' + e.message);
-    }
+function deleteChatMessage(messageId) {
+    openConfirmModal(
+        'Delete Message',
+        'Remove this message permanently from your local 64-bit HMB conversation history?',
+        '🗑 Delete',
+        async () => {
+            try {
+                const resp = await fetch(`/api/chat/message/${messageId}`, { method: 'DELETE' });
+                if (resp.status === 423) { showVaultLockOverlay(); return; }
+                await loadChatHistory();
+                showToast('Message deleted.', 'success');
+            } catch (e) {
+                showToast('Delete error: ' + e.message, 'error');
+            }
+        },
+        true
+    );
 }
 
-async function editChatMessage(messageId, currentContent) {
-    const updated = prompt('Edit message:', currentContent);
-    if (updated === null || !updated.trim()) return;
-    try {
-        const resp = await fetch(`/api/chat/message/${messageId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content: updated.trim() })
-        });
-        if (resp.status === 423) { showVaultLockOverlay(); return; }
-        await loadChatHistory();
-    } catch (e) {
-        alert('Edit error: ' + e.message);
-    }
+function editChatMessage(messageId, currentContent) {
+    openPromptModal({
+        title: 'Edit Message',
+        label: 'Message Content',
+        value: currentContent,
+        multiline: true,
+        confirmLabel: '💾 Save Edit',
+        onConfirm: async (updated) => {
+            if (!updated || !updated.trim()) return;
+            try {
+                const resp = await fetch(`/api/chat/message/${messageId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ content: updated.trim() })
+                });
+                if (resp.status === 423) { showVaultLockOverlay(); return; }
+                await loadChatHistory();
+                showToast('Message updated.', 'success');
+            } catch (e) {
+                showToast('Edit error: ' + e.message, 'error');
+            }
+        }
+    });
 }
 
 function sendActionChip(chipText) {
-    document.getElementById('chatInput').value = chipText;
+    const input = document.getElementById('chatInput');
+    if (input) input.value = chipText;
     sendMessage();
 }
 
-async function playVoiceText(rawText, btnEl = null) {
+// ── Offline Voice & Instant Selfie ─────────────────────────────────────────
+async function playVoiceText(rawText, btnEl = null, voiceOverride = null) {
     const clean = rawText.replace(/\*.*?\*/g, '').replace(/\(.*?\)/g, '').replace(/<pause>/g, '').trim();
     if (!clean) return;
 
@@ -663,7 +962,7 @@ async function playVoiceText(rawText, btnEl = null) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 text: clean,
-                voice: activeCard?.voiceModel || null,
+                voice: voiceOverride || activeCard?.voiceModel || null,
                 cardId: activeCard?.id || null
             })
         });
@@ -680,7 +979,6 @@ async function playVoiceText(rawText, btnEl = null) {
 
     if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLabel; }
 
-    // 100% offline browser fallback if no local TTS engine is running
     if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(clean);
@@ -692,62 +990,68 @@ async function playVoiceText(rawText, btnEl = null) {
 
 async function triggerInstantSelfie() {
     if (!activeCard) return;
+    showToast(`Generating local selfie for ${activeCard.name}…`, 'info', 2500);
     try {
         const resp = await fetch('/api/partner/request-selfie', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 cardId: activeCard.id,
-                outfit: 'cozy comfortable clothes',
+                outfit: '',
                 setting: 'cozy bedroom'
             })
         });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
         const data = await resp.json();
         if (data.url) {
-            renderAssistantMessage(data.message || "Here's a selfie for you babe! ❤️", data.url);
+            document.querySelector('[data-tab="chat"]')?.click();
+            renderAssistantMessage(data.message || "Here's a selfie for you! ❤️", data.url);
+            showToast('Selfie saved to Private Moments!', 'success');
         }
     } catch (e) {
-        alert('Selfie request error: ' + e.message);
+        showToast('Selfie request error: ' + e.message, 'error');
     }
 }
 
+// ── Moments & Secret Diary ─────────────────────────────────────────────────
 async function loadMoments() {
     if (!activeCard) return;
     const photosContainer = document.getElementById('momentsPhotosView');
     const diaryContainer = document.getElementById('momentsDiaryView');
 
     try {
-        const galResp = await fetch(`/api/partner/gallery/${activeCard.id}`);
+        const galResp = await fetch(`/api/partner/gallery/${encodeURIComponent(activeCard.id)}`);
         const gallery = await galResp.json();
         photosContainer.innerHTML = '';
 
         if (!gallery || gallery.length === 0) {
-            photosContainer.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">No photos generated yet. Request a selfie in chat!</p>';
+            photosContainer.innerHTML = '<div class="empty-state">📸 No photos generated for this companion yet. Tap <b>📷 Selfie</b> in the top bar or ask for one in chat!</div>';
         } else {
             gallery.forEach(item => {
                 const div = document.createElement('div');
                 div.className = 'photo-item';
+                div.onclick = () => openLightbox(item.imageUrl);
                 div.innerHTML = `
-                    <img src="${item.imageUrl}" alt="${escapeHtml(item.caption)}" />
-                    <p>${escapeHtml(item.caption)}</p>
+                    <img src="${escapeAttr(item.imageUrl)}" alt="${escapeAttr(item.caption || 'Moment')}" />
+                    <p>${escapeHtml(item.caption || 'Captured moment')}</p>
                 `;
                 photosContainer.appendChild(div);
             });
         }
 
-        const diaryResp = await fetch(`/api/partner/diary/${activeCard.id}`);
+        const diaryResp = await fetch(`/api/partner/diary/${encodeURIComponent(activeCard.id)}`);
         const diary = await diaryResp.json();
         diaryContainer.innerHTML = '';
 
         if (!diary || diary.length === 0) {
-            diaryContainer.innerHTML = '<p style="color:var(--text-muted); font-size:13px;">No secret diary entries logged yet.</p>';
+            diaryContainer.innerHTML = '<div class="empty-state">📖 No secret diary entries logged yet. Keep chatting and her private thoughts will appear here.</div>';
         } else {
             diary.forEach(entry => {
                 const div = document.createElement('div');
-                div.className = 'card-hero';
+                div.className = 'panel-card';
                 div.innerHTML = `
                     <h4 style="color:#f472b6; font-size:14px; margin-bottom:6px;">📖 ${escapeHtml(activeCard.name)}'s Diary</h4>
-                    <p style="font-size:13px; color:#e2e8f0; line-height:1.6;">${escapeHtml(entry.content || entry)}</p>
+                    <p style="font-size:13.5px; color:#e2e8f0; line-height:1.6;">${escapeHtml(entry.content || entry)}</p>
                 `;
                 diaryContainer.appendChild(div);
             });
@@ -777,17 +1081,104 @@ function switchMomentsSubTab(mode) {
     }
 }
 
+// ── Partner, Wardrobe, Voice, Profile & 64-Bit HMB Memory ──────────────────
+async function loadPartnerWorkspace() {
+    if (!activeCard) return;
+
+    populateAvatarEl(document.getElementById('partnerAvatarLg'), activeCard);
+    const nameEl = document.getElementById('partnerStatusName');
+    if (nameEl) nameEl.textContent = activeCard.name;
+
+    const voiceSel = document.getElementById('partnerVoiceSelect');
+    if (voiceSel && activeCard.voiceModel) {
+        voiceSel.value = activeCard.voiceModel;
+    }
+
+    await Promise.all([
+        loadPartnerStatus(),
+        loadPartnerWardrobe(),
+        loadCompanionMemories(),
+        loadUserProfile()
+    ]);
+}
+
+async function loadPartnerStatus() {
+    if (!activeCard) return;
+    try {
+        const resp = await fetch(`/api/partner/status/${encodeURIComponent(activeCard.id)}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const stageEl = document.getElementById('partnerStatusStage');
+        const actEl = document.getElementById('partnerCurrentActivity');
+        if (stageEl && data.relationship?.stage) stageEl.textContent = data.relationship.stage;
+        if (actEl && data.currentActivity) actEl.textContent = `✨ ${data.currentActivity}`;
+        highlightMoodButton(data.relationship?.activeMood || 'CozyCaring');
+    } catch {}
+}
+
+function highlightMoodButton(mood) {
+    document.querySelectorAll('#moodButtonsGroup [data-mood]').forEach(btn => {
+        btn.classList.toggle('active-option', btn.getAttribute('data-mood') === mood);
+    });
+}
+
 async function setMood(mood) {
     if (!activeCard) return;
     try {
-        await fetch('/api/partner/mood', {
+        const resp = await fetch('/api/partner/mood', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ cardId: activeCard.id, mood: mood })
+            body: JSON.stringify({ cardId: activeCard.id, mood })
         });
-        alert(`Switched ${activeCard.name}'s mood to ${mood} ✨`);
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        highlightMoodButton(mood);
+        showToast(`${activeCard.name}'s mood set to ${mood}`, 'success');
     } catch (e) {
-        alert('Mood error: ' + e.message);
+        showToast('Mood error: ' + e.message, 'error');
+    }
+}
+
+async function loadPartnerWardrobe() {
+    if (!activeCard) return;
+    const container = document.getElementById('wardrobePresetsList');
+    const badge = document.getElementById('activeOutfitBadge');
+    const input = document.getElementById('wardrobeInput');
+    if (!container) return;
+
+    try {
+        const resp = await fetch(`/api/partner/wardrobe/${encodeURIComponent(activeCard.id)}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const activeCustom = data.activeCustomOutfit || '';
+        if (badge) badge.textContent = activeCustom ? `Wearing: ${activeCustom.slice(0, 32)}${activeCustom.length > 32 ? '…' : ''}` : 'Default Outfit';
+        if (input && activeCustom) input.value = activeCustom;
+
+        container.innerHTML = '';
+        (data.presets || []).forEach(p => {
+            const btn = document.createElement('button');
+            const isSel = activeCustom && activeCustom.toLowerCase() === (p.promptDescription || '').toLowerCase();
+            btn.className = `btn btn-outline ${isSel ? 'active-option' : ''}`;
+            btn.style.cssText = 'padding: 7px 12px; font-size: 12px;';
+            btn.textContent = p.name;
+            btn.onclick = () => selectPresetOutfit(p.id, p.name);
+            container.appendChild(btn);
+        });
+    } catch {}
+}
+
+async function selectPresetOutfit(outfitId, outfitName) {
+    if (!activeCard) return;
+    try {
+        const resp = await fetch('/api/partner/wardrobe/select', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cardId: activeCard.id, outfitId })
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        await loadPartnerWardrobe();
+        showToast(`Outfit set: ${outfitName}`, 'success');
+    } catch (e) {
+        showToast('Outfit error: ' + e.message, 'error');
     }
 }
 
@@ -795,18 +1186,48 @@ async function saveWardrobe() {
     if (!activeCard) return;
     const input = document.getElementById('wardrobeInput');
     const val = input.value.trim();
-    if (!val) return;
+    if (!val) { showToast('Enter an outfit description first.', 'info'); return; }
 
     try {
-        await fetch('/api/partner/wardrobe/custom', {
+        const resp = await fetch('/api/partner/wardrobe/custom', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ cardId: activeCard.id, customOutfitText: val })
         });
-        alert(`Saved active wardrobe: "${val}" 👗`);
-        input.value = '';
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        await loadPartnerWardrobe();
+        showToast(`Saved outfit: "${val}"`, 'success');
     } catch (e) {
-        alert('Wardrobe error: ' + e.message);
+        showToast('Wardrobe error: ' + e.message, 'error');
+    }
+}
+
+function testPartnerVoice() {
+    const voice = document.getElementById('partnerVoiceSelect')?.value || 'af_heart';
+    const name = activeCard?.name || 'Sanctuary';
+    playVoiceText(`Hey, it's ${name}. Everything here is running privately on your own machine.`, null, voice);
+}
+
+async function savePartnerVoice() {
+    if (!activeCard) return;
+    const voice = document.getElementById('partnerVoiceSelect')?.value || 'af_heart';
+    const updatedCard = { ...activeCard, voiceModel: voice };
+    try {
+        const resp = await fetch('/api/cards', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updatedCard)
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        const data = await resp.json();
+        if (data.ok) {
+            activeCard.voiceModel = voice;
+            showToast(`Saved ${activeCard.name}'s offline voice (${voice})`, 'success');
+        } else {
+            showToast('Could not save voice.', 'error');
+        }
+    } catch (e) {
+        showToast('Voice save error: ' + e.message, 'error');
     }
 }
 
@@ -816,18 +1237,173 @@ async function sendGift(giftName) {
         const resp = await fetch('/api/partner/send-gift', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ cardId: activeCard.id, giftName: giftName })
+            body: JSON.stringify({ cardId: activeCard.id, giftName })
         });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
         const data = await resp.json();
+        document.querySelector('[data-tab="chat"]')?.click();
         renderUserMessage(`*Gives ${activeCard.name} ${giftName}*`);
         renderAssistantMessage(data.reply, null);
-        playVoiceText(data.reply);
-        document.querySelector('[data-tab="chat"]').click();
+        showToast(`Sent ${giftName} to ${activeCard.name}!`, 'success');
     } catch (e) {
-        alert('Gift error: ' + e.message);
+        showToast('Gift error: ' + e.message, 'error');
     }
 }
 
+async function loadUserProfile() {
+    try {
+        const resp = await fetch('/api/profile');
+        if (!resp.ok) return;
+        const p = await resp.json();
+        userProfileCache = p;
+        const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
+        setVal('profUserName', p.userName);
+        setVal('profNickname', p.userNickname);
+        setVal('profHobbies', p.hobbies);
+        setVal('profFoods', p.favoriteFoods);
+        setVal('profLoveLang', p.loveLanguage);
+        setVal('profNotes', p.customNotes);
+    } catch {}
+}
+
+async function saveUserProfile() {
+    const getVal = (id) => document.getElementById(id)?.value.trim() || '';
+    const payload = {
+        ...(userProfileCache || { id: 'default_user' }),
+        userName: getVal('profUserName') || 'User',
+        userNickname: getVal('profNickname') || 'babe',
+        hobbies: getVal('profHobbies'),
+        favoriteFoods: getVal('profFoods'),
+        loveLanguage: getVal('profLoveLang'),
+        customNotes: getVal('profNotes')
+    };
+    try {
+        const resp = await fetch('/api/profile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        const data = await resp.json();
+        if (data.ok) {
+            userProfileCache = data.profile;
+            showToast('Your sovereign profile was saved to 64-bit HMB!', 'success');
+        }
+    } catch (e) {
+        showToast('Profile save error: ' + e.message, 'error');
+    }
+}
+
+// ── 64-Bit HMB Cognitive Memories & Semantic Search ────────────────────────
+async function loadCompanionMemories() {
+    if (!activeCard) return;
+    const list = document.getElementById('companionMemoriesList');
+    const clearBtn = document.getElementById('btnClearHmbSearch');
+    if (clearBtn) clearBtn.style.display = 'none';
+    if (!list) return;
+    try {
+        const resp = await fetch(`/api/memories/${encodeURIComponent(activeCard.id)}`);
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        const data = await resp.json();
+        const items = data.memories || [];
+        if (items.length === 0) {
+            list.innerHTML = '<div class="empty-state" style="padding:18px;">No HMB cognitive anchors saved for this companion yet. Commit one above or mention personal details in chat!</div>';
+            return;
+        }
+        list.innerHTML = '';
+        items.forEach(m => {
+            const row = document.createElement('div');
+            row.className = 'memory-item';
+            row.innerHTML = `
+                <div style="flex:1; min-width:0;">
+                    <span style="font-size:10px; text-transform:uppercase; color:#c084fc; font-weight:700; margin-right:6px;">[${escapeHtml(m.category || 'EPISODIC')}]</span>
+                    <span style="color:#e2e8f0;">${escapeHtml(m.fact)}</span>
+                </div>
+                <button class="msg-mini-btn danger" onclick="deleteCompanionMemory(${m.id})" title="Remove anchor">🗑</button>
+            `;
+            list.appendChild(row);
+        });
+    } catch (e) {
+        list.innerHTML = `<p style="font-size:12px; color:#f87171;">Failed to load HMB memories: ${escapeHtml(e.message)}</p>`;
+    }
+}
+
+async function addCompanionMemory() {
+    if (!activeCard) return;
+    const input = document.getElementById('newMemoryInput');
+    const catEl = document.getElementById('newMemoryCategory');
+    const fact = input?.value.trim() || '';
+    const category = catEl?.value || 'EMOTIONAL';
+    if (!fact) return;
+    try {
+        const resp = await fetch(`/api/memories/${encodeURIComponent(activeCard.id)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fact, category })
+        });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        if (input) input.value = '';
+        await loadCompanionMemories();
+        showToast('Memory anchor committed to 64-bit HMB!', 'success');
+    } catch (e) {
+        showToast('Memory commit error: ' + e.message, 'error');
+    }
+}
+
+async function deleteCompanionMemory(id) {
+    try {
+        const resp = await fetch(`/api/memories/${id}`, { method: 'DELETE' });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        await loadCompanionMemories();
+        showToast('Memory anchor removed.', 'info');
+    } catch (e) {
+        showToast('Delete error: ' + e.message, 'error');
+    }
+}
+
+async function searchHmbMemories() {
+    if (!activeCard) return;
+    const q = document.getElementById('hmbSemanticQuery')?.value.trim() || '';
+    if (!q) { loadCompanionMemories(); return; }
+    const list = document.getElementById('companionMemoriesList');
+    const clearBtn = document.getElementById('btnClearHmbSearch');
+    if (clearBtn) clearBtn.style.display = 'inline-flex';
+    if (!list) return;
+
+    try {
+        const resp = await fetch(`/api/hmb/search?q=${encodeURIComponent(q)}&cardId=${encodeURIComponent(activeCard.id)}&topK=10`);
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
+        const data = await resp.json();
+        const matches = data.matches || [];
+        if (matches.length === 0) {
+            list.innerHTML = `<div class="empty-state" style="padding:18px;">No semantic vector matches found for "${escapeHtml(q)}".</div>`;
+            return;
+        }
+        list.innerHTML = '';
+        matches.forEach(m => {
+            const row = document.createElement('div');
+            row.className = 'memory-item';
+            row.innerHTML = `
+                <div style="flex:1; min-width:0;">
+                    <span style="font-size:10px; text-transform:uppercase; color:#c084fc; font-weight:700; margin-right:6px;">[${escapeHtml(m.category)}]</span>
+                    <span style="color:#e2e8f0;">${escapeHtml(m.content)}</span>
+                </div>
+                <span class="source-pill">sim ${Number(m.similarity || 0).toFixed(2)}</span>
+            `;
+            list.appendChild(row);
+        });
+    } catch (e) {
+        showToast('HMB search error: ' + e.message, 'error');
+    }
+}
+
+function clearHmbSearch() {
+    const qEl = document.getElementById('hmbSemanticQuery');
+    if (qEl) qEl.value = '';
+    loadCompanionMemories();
+}
+
+// ── LoRA & Diffusion Studio ────────────────────────────────────────────────
 async function loadBaseModels() {
     const list = document.getElementById('baseModelsList');
     const badge = document.getElementById('activeBaseModelBadge');
@@ -836,65 +1412,76 @@ async function loadBaseModels() {
     try {
         const resp = await fetch('/api/sd/models');
         const data = await resp.json();
-        if (badge) badge.innerText = data.activeModel || 'Active';
+        if (badge) badge.textContent = data.activeModel || 'Standby';
 
         list.innerHTML = '';
-        (data.models || []).forEach(m => {
+        const models = data.models || [];
+        if (models.length === 0) {
+            list.innerHTML = '<div style="font-size:12.5px; color:var(--text-muted);">No local diffusion checkpoints found yet in ~/HavenSuite/models/diffusion/.</div>';
+            return;
+        }
+
+        models.forEach(m => {
             const btn = document.createElement('button');
             const isActive = m.isActive;
             btn.className = isActive ? 'btn btn-primary' : 'btn btn-outline';
-            btn.style.cssText = 'padding: 8px 16px; font-size: 13px; display: flex; align-items: center; gap: 8px;';
+            btn.style.cssText = 'padding: 8px 14px; font-size: 12.5px; flex-wrap: wrap;';
             const sizeGb = (m.fileSizeBytes / (1024 * 1024 * 1024)).toFixed(2);
-            btn.innerHTML = `<span>${isActive ? '🟢' : '⚪'} <b>${escapeHtml(m.displayName)}</b></span> <span style="opacity: 0.7; font-size: 11px;">(${m.modelType} • ${sizeGb} GB)</span>`;
+            btn.innerHTML = `<span>${isActive ? '🟢' : '⚪'} <b>${escapeHtml(m.displayName)}</b></span> <span style="opacity:0.78; font-size:11px;">(${escapeHtml(m.modelType)} · ${sizeGb} GB)</span>`;
             if (!isActive) {
                 btn.onclick = () => switchBaseModel(m.fileName);
             }
             list.appendChild(btn);
         });
     } catch (e) {
-        if (list) list.innerHTML = `<div style="color: var(--text-muted); font-size: 12px;">Failed to load base models: ${escapeHtml(e.message)}</div>`;
+        list.innerHTML = `<div style="color: var(--text-muted); font-size: 12px;">Failed to load base models: ${escapeHtml(e.message)}</div>`;
     }
 }
 
-async function switchBaseModel(modelFileName) {
-    if (!confirm(`Switch base Stable Diffusion checkpoint to "${modelFileName}"? This will hot-swap sd-server in ~3 seconds.`)) return;
-
-    const badge = document.getElementById('activeBaseModelBadge');
-    if (badge) badge.innerText = '⚡ Hot-swapping model...';
-
-    try {
-        const resp = await fetch('/api/sd/switch-model', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ modelFileName })
-        });
-        const data = await resp.json();
-        if (data.ok) {
-            alert(data.message || 'Model switched successfully!');
-            await loadBaseModels();
-        } else {
-            alert('Switch failed: ' + (data.error || 'Unknown error'));
-            await loadBaseModels();
+function switchBaseModel(modelFileName) {
+    openConfirmModal(
+        'Hot-Swap Diffusion Checkpoint',
+        `Switch the local diffusion base model to "${modelFileName}"? This hot-swaps the sidecar in a few seconds.`,
+        '⚡ Hot-Swap',
+        async () => {
+            const badge = document.getElementById('activeBaseModelBadge');
+            if (badge) badge.textContent = '⚡ Hot-swapping…';
+            try {
+                const resp = await fetch('/api/sd/switch-model', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ modelFileName })
+                });
+                const data = await resp.json();
+                if (data.ok) {
+                    showToast(data.message || 'Checkpoint switched!', 'success');
+                } else {
+                    showToast(data.error || 'Model switch failed.', 'error');
+                }
+            } catch (e) {
+                showToast('Network error: ' + e.message, 'error');
+            } finally {
+                await loadBaseModels();
+            }
         }
-    } catch (e) {
-        alert('Network error: ' + e.message);
-        await loadBaseModels();
-    }
+    );
 }
 
 async function loadInstalledLoras() {
     await loadBaseModels();
 
     const grid = document.getElementById('lorasGrid');
+    const countPill = document.getElementById('loraCountPill');
     if (!grid) return;
-    grid.innerHTML = '<div style="color: var(--text-muted); grid-column: 1/-1; padding: 20px; text-align: center;">Scanning models/lora-models/ ...</div>';
+    grid.innerHTML = '<div class="empty-state">Scanning local LoRA folders…</div>';
 
     try {
         const resp = await fetch('/api/loras');
         const loras = await resp.json();
+        if (countPill) countPill.textContent = `${(loras || []).length} LoRA${(loras || []).length === 1 ? '' : 's'}`;
 
         if (!loras || loras.length === 0) {
-            grid.innerHTML = '<div style="color: var(--text-muted); grid-column: 1/-1; padding: 20px; text-align: center;">No LoRAs found in models/lora-models/. Download one above!</div>';
+            grid.innerHTML = '<div class="empty-state">No LoRAs found yet in ~/HavenSuite/models/loras or local SD folders. Download one above!</div>';
             return;
         }
 
@@ -902,33 +1489,36 @@ async function loadInstalledLoras() {
         loras.forEach(l => {
             const card = document.createElement('div');
             card.className = 'card-hero';
-            card.style.border = '1px solid rgba(236, 72, 153, 0.3)';
+            card.style.borderColor = 'rgba(236, 72, 153, 0.28)';
 
             const sizeMb = (l.fileSizeBytes / (1024 * 1024)).toFixed(1);
 
             card.innerHTML = `
-                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px;">
-                    <h3 style="font-size: 15px; font-weight: 700; color: #fff;">${escapeHtml(l.name)}</h3>
-                    <span style="font-size: 11px; background: rgba(236, 72, 153, 0.2); color: #f472b6; padding: 2px 8px; border-radius: 8px;">${sizeMb} MB</span>
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 8px;">
+                    <h3 style="font-size: 14.5px; font-weight: 700; color: #fff; word-break: break-word; min-width: 0;">${escapeHtml(l.name)}</h3>
+                    <span class="size-pill">${sizeMb} MB</span>
                 </div>
-                <div style="font-size: 12px; color: #a78bfa; font-weight: 600; margin-bottom: 6px;">🎯 ${escapeHtml(l.targetArchetype)}</div>
-                ${l.suggestedTriggerWords ? `<div style="font-size: 11px; color: var(--text-muted); margin-bottom: 10px; font-family: monospace;">Triggers: ${escapeHtml(l.suggestedTriggerWords)}</div>` : ''}
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
-                    <span style="font-size: 12px; color: var(--text-muted);">Default Weight: <b>${l.defaultWeight}</b></span>
-                    <button class="btn btn-outline" style="padding: 4px 10px; font-size: 11px;" onclick="copyLoraTag('${escapeAttr(l.name)}', ${l.defaultWeight})">Copy Tag 📋</button>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+                    <span style="font-size: 12px; color: #a78bfa; font-weight: 600;">🎯 ${escapeHtml(l.targetArchetype)}</span>
+                    ${l.source ? `<span class="source-pill">${escapeHtml(l.source)}</span>` : ''}
+                </div>
+                ${l.suggestedTriggerWords ? `<div style="font-size: 11px; color: var(--text-muted); margin-bottom: 10px; font-family: monospace; line-height: 1.4;">Triggers: ${escapeHtml(l.suggestedTriggerWords)}</div>` : ''}
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border-glass);">
+                    <span style="font-size: 12px; color: var(--text-muted);">Weight: <b style="color:#fff;">${l.defaultWeight}</b></span>
+                    <button class="btn btn-outline" style="padding: 5px 11px; font-size: 11.5px;" onclick="copyLoraTag('${escapeAttr(l.name)}', ${l.defaultWeight})">Copy Tag 📋</button>
                 </div>
             `;
             grid.appendChild(card);
         });
     } catch (e) {
-        grid.innerHTML = `<div style="color: #ef4444; grid-column: 1/-1;">Error loading LoRAs: ${escapeHtml(e.message)}</div>`;
+        grid.innerHTML = `<div class="empty-state" style="color:#fca5a5;">Error loading LoRAs: ${escapeHtml(e.message)}</div>`;
     }
 }
 
 function copyLoraTag(name, weight) {
     const tag = `<lora:${name}:${weight}>`;
-    navigator.clipboard.writeText(tag);
-    alert(`Copied tag: ${tag} to clipboard! ✨`);
+    navigator.clipboard?.writeText(tag);
+    showToast(`Copied ${tag} to clipboard!`, 'success');
 }
 
 async function downloadNewLora() {
@@ -938,13 +1528,10 @@ async function downloadNewLora() {
 
     const url = urlInput.value.trim();
     const name = nameInput.value.trim();
-    if (!url) {
-        alert('Please enter a valid download URL.');
-        return;
-    }
+    if (!url) { showToast('Enter an HTTPS LoRA download URL first.', 'info'); return; }
 
     btn.disabled = true;
-    btn.innerText = 'Downloading LoRA ⏳...';
+    btn.innerText = 'Downloading… ⏳';
 
     try {
         const resp = await fetch('/api/loras/download', {
@@ -954,24 +1541,25 @@ async function downloadNewLora() {
         });
         const data = await resp.json();
         if (data.ok) {
-            alert('🎉 LoRA downloaded and installed successfully!');
+            showToast('LoRA downloaded and installed locally!', 'success');
             urlInput.value = '';
             nameInput.value = '';
             await loadInstalledLoras();
         } else {
-            alert('Download failed: ' + (data.error || 'Unknown error'));
+            showToast(data.error || 'Download failed.', 'error');
         }
     } catch (e) {
-        alert('Network error: ' + e.message);
+        showToast('Network error: ' + e.message, 'error');
     } finally {
         btn.disabled = false;
         btn.innerText = 'Download LoRA 🚀';
     }
 }
 
+// ── Tavern JSON Importer ───────────────────────────────────────────────────
 async function importCardJson() {
     const raw = document.getElementById('importJsonText').value.trim();
-    if (!raw) return;
+    if (!raw) { showToast('Paste Tavern character JSON first.', 'info'); return; }
 
     try {
         const parsed = JSON.parse(raw);
@@ -980,20 +1568,22 @@ async function importCardJson() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(parsed)
         });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
         const data = await resp.json();
         if (data.ok && data.card) {
-            alert(`Successfully imported "${data.card.name}" into Sanctuary! ✨`);
+            showToast(`Imported "${data.card.name}" into 64-bit HMB!`, 'success');
             document.getElementById('importJsonText').value = '';
             await loadCards();
-            document.querySelector('[data-tab="lounge"]').click();
+            document.querySelector('[data-tab="lounge"]')?.click();
         } else {
-            alert('Import failed: ' + (data.error || 'Invalid format'));
+            showToast(data.error || 'Invalid card JSON format.', 'error');
         }
     } catch (e) {
-        alert('JSON error: ' + e.message);
+        showToast('JSON parse error: ' + e.message, 'error');
     }
 }
 
+// ── System Status & Local GGUF Registry ────────────────────────────────────
 async function checkHealth() {
     try {
         const resp = await fetch('/api/health');
@@ -1049,6 +1639,65 @@ async function checkHealth() {
     }
 }
 
+async function loadLocalLlmModels() {
+    const list = document.getElementById('localLlmModelsList');
+    const badge = document.getElementById('llmModelsCountBadge');
+    if (!list) return;
+    try {
+        const resp = await fetch('/api/models');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const models = data.models || [];
+        if (badge) badge.textContent = `${models.length} GGUF${models.length === 1 ? '' : 's'}`;
+
+        if (models.length === 0) {
+            list.innerHTML = '<div style="font-size:12.5px; color:var(--text-muted);">No local .gguf files found in ~/HavenSuite/models/llm/. If haven-cpp is already running externally, Sanctuary connects to it automatically.</div>';
+            return;
+        }
+        list.innerHTML = '';
+        models.slice(0, 16).forEach(m => {
+            const gb = (m.sizeBytes / (1024 * 1024 * 1024)).toFixed(2);
+            const row = document.createElement('div');
+            row.className = `model-row ${m.isActive ? 'active' : ''}`;
+            row.innerHTML = `
+                <div style="min-width:0; flex:1;">
+                    <div style="font-size:13px; font-weight:700; color:#fff; word-break:break-word;">${m.isActive ? '🟢 ' : ''}${escapeHtml(m.name)}</div>
+                    <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${escapeHtml(m.source)} · ${gb} GB</div>
+                </div>
+            `;
+            const btn = document.createElement('button');
+            btn.className = m.isActive ? 'btn btn-outline' : 'btn btn-primary';
+            btn.style.cssText = 'padding:6px 12px; font-size:12px;';
+            btn.textContent = m.isActive ? 'Active' : 'Load Model';
+            btn.disabled = !!m.isActive;
+            btn.onclick = () => selectLocalLlmModel(m.path, m.name);
+            row.appendChild(btn);
+            list.appendChild(row);
+        });
+    } catch {}
+}
+
+async function selectLocalLlmModel(modelPath, modelName) {
+    showToast(`Loading ${modelName} locally…`, 'info', 2500);
+    try {
+        const resp = await fetch('/api/models/select', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ modelPath })
+        });
+        const data = await resp.json();
+        if (data.ok) {
+            showToast(data.message || `Switched to ${modelName}`, 'success');
+        } else {
+            showToast(data.error || data.message || 'Model switch initiated.', 'info');
+        }
+        await loadLocalLlmModels();
+        await checkHealth();
+    } catch (e) {
+        showToast('Model switch error: ' + e.message, 'error');
+    }
+}
+
 // ── Privacy Vault PIN Lock ─────────────────────────────────────────────────
 function showVaultLockOverlay() {
     const ov = document.getElementById('vaultLockOverlay');
@@ -1067,7 +1716,7 @@ function updateVaultBadgeUi() {
     const el = document.getElementById('vaultStatusBadge');
     if (el) {
         el.innerHTML = vaultState.hasPin
-            ? (vaultState.isLocked ? '🔒 <strong>Locked</strong>' : '🛡️ <strong>PIN Configured</strong> — click Lock Now anytime to lock private data.')
+            ? (vaultState.isLocked ? '🔒 <strong>Locked</strong>' : '🛡️ <strong>PIN Configured</strong> — click Lock Now anytime to protect private data.')
             : '⚪ <strong>No PIN configured yet</strong> — enter a 4+ character PIN below to enable instant vault lock.';
     }
 }
@@ -1092,7 +1741,7 @@ async function checkVaultStatus() {
 async function saveVaultPin() {
     const cur = document.getElementById('vaultPinCurrent')?.value || '';
     const nw = document.getElementById('vaultPinNew')?.value || '';
-    if (nw.trim().length < 4) { alert('PIN must be at least 4 characters.'); return; }
+    if (nw.trim().length < 4) { showToast('PIN must be at least 4 characters.', 'error'); return; }
     const resp = await fetch('/api/vault/set-pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1104,18 +1753,13 @@ async function saveVaultPin() {
         document.getElementById('vaultPinNew').value = '';
         await checkVaultStatus();
         await checkHealth();
-        alert('🔐 Privacy Vault PIN saved!');
+        showToast('Privacy Vault PIN saved!', 'success');
     } else {
-        alert(data.error || 'Could not save PIN.');
+        showToast(data.error || 'Could not save PIN.', 'error');
     }
 }
 
-async function quickLockVault() {
-    let pin = null;
-    if (!vaultState.hasPin) {
-        pin = prompt('Set a Privacy Vault PIN (at least 4 characters) to lock Sanctuary:');
-        if (!pin || pin.trim().length < 4) return;
-    }
+async function executeLockVault(pin) {
     const resp = await fetch('/api/vault/lock', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1127,8 +1771,29 @@ async function quickLockVault() {
         updateVaultBadgeUi();
         showVaultLockOverlay();
     } else {
-        alert(data.error || 'Failed to lock vault.');
+        showToast(data.error || 'Failed to lock vault.', 'error');
     }
+}
+
+async function quickLockVault() {
+    if (!vaultState.hasPin) {
+        openPromptModal({
+            title: '🔐 Set Privacy Vault PIN',
+            label: 'Enter a PIN (4+ characters) to lock Sanctuary:',
+            placeholder: 'e.g. 1234',
+            isPassword: true,
+            confirmLabel: '🔒 Arm & Lock',
+            onConfirm: async (pin) => {
+                if (!pin || pin.trim().length < 4) {
+                    showToast('PIN must be at least 4 characters.', 'error');
+                    return;
+                }
+                await executeLockVault(pin.trim());
+            }
+        });
+        return;
+    }
+    await executeLockVault(null);
 }
 
 async function unlockVaultUi() {
@@ -1152,84 +1817,47 @@ async function unlockVaultUi() {
         await loadCards();
         await loadFantasyMatrix();
         await checkHealth();
+        showToast('Sanctuary unlocked.', 'success');
     } else {
         if (err) err.textContent = data.error || 'Incorrect PIN.';
     }
 }
 
 async function clearVaultPin() {
-    const cur = document.getElementById('vaultPinCurrent')?.value.trim() || prompt('Enter your current PIN to remove Vault PIN protection:');
-    if (!cur) return;
-    const resp = await fetch('/api/vault/clear-pin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: cur })
-    });
-    const data = await resp.json();
-    if (data.ok) {
-        await checkVaultStatus();
-        await checkHealth();
-        alert('Privacy PIN removed.');
-    } else {
-        alert(data.error || 'Incorrect PIN.');
-    }
-}
-
-// ── Per-Companion Private Memory Vault ─────────────────────────────────────
-async function loadCompanionMemories() {
-    if (!activeCard) return;
-    const list = document.getElementById('companionMemoriesList');
-    if (!list) return;
-    try {
-        const resp = await fetch(`/api/memories/${encodeURIComponent(activeCard.id)}`);
-        if (resp.status === 423) { showVaultLockOverlay(); return; }
-        const data = await resp.json();
-        const items = data.memories || [];
-        if (items.length === 0) {
-            list.innerHTML = '<p style="font-size:12px; color:var(--text-muted);">No saved memories for this companion yet. Add one above or mention preferences in chat!</p>';
-            return;
-        }
-        list.innerHTML = '';
-        items.forEach(m => {
-            const row = document.createElement('div');
-            row.className = 'memory-item';
-            row.innerHTML = `
-                <div style="flex:1; min-width:0;">
-                    <span style="font-size:10px; text-transform:uppercase; color:#c084fc; font-weight:700; margin-right:6px;">[${escapeHtml(m.category || 'fact')}]</span>
-                    <span style="color:#e2e8f0;">${escapeHtml(m.fact)}</span>
-                </div>
-                <button class="msg-mini-btn danger" onclick="deleteCompanionMemory(${m.id})">🗑</button>
-            `;
-            list.appendChild(row);
+    const curEl = document.getElementById('vaultPinCurrent');
+    const curVal = curEl?.value.trim() || '';
+    const doClear = async (pin) => {
+        if (!pin) return;
+        const resp = await fetch('/api/vault/clear-pin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin })
         });
-    } catch (e) {
-        list.innerHTML = `<p style="font-size:12px; color:#f87171;">Failed to load memories: ${escapeHtml(e.message)}</p>`;
+        const data = await resp.json();
+        if (data.ok) {
+            if (curEl) curEl.value = '';
+            await checkVaultStatus();
+            await checkHealth();
+            showToast('Privacy PIN removed.', 'success');
+        } else {
+            showToast(data.error || 'Incorrect PIN.', 'error');
+        }
+    };
+
+    if (curVal) {
+        await doClear(curVal);
+    } else {
+        openPromptModal({
+            title: 'Remove Privacy PIN',
+            label: 'Confirm your current PIN to disable vault lock:',
+            isPassword: true,
+            confirmLabel: 'Remove PIN',
+            onConfirm: doClear
+        });
     }
 }
 
-async function addCompanionMemory() {
-    if (!activeCard) return;
-    const input = document.getElementById('newMemoryInput');
-    const catEl = document.getElementById('newMemoryCategory');
-    const fact = input?.value.trim() || '';
-    const category = catEl?.value || 'EMOTIONAL';
-    if (!fact) return;
-    const resp = await fetch(`/api/memories/${encodeURIComponent(activeCard.id)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fact, category })
-    });
-    if (resp.status === 423) { showVaultLockOverlay(); return; }
-    if (input) input.value = '';
-    await loadCompanionMemories();
-}
-
-async function deleteCompanionMemory(id) {
-    const resp = await fetch(`/api/memories/${id}`, { method: 'DELETE' });
-    if (resp.status === 423) { showVaultLockOverlay(); return; }
-    await loadCompanionMemories();
-}
-
+// ── Inline Fantasy Matrix Tab ──────────────────────────────────────────────
 let matrixData = null;
 let selectedSpecies = 'futa';
 let selectedBodyType = 'petite';
@@ -1249,75 +1877,30 @@ async function loadFantasyMatrix() {
 
 function renderMatrixChips() {
     if (!matrixData) return;
-
-    // 1. Species
-    const spContainer = document.getElementById('matrixSpeciesChips');
-    if (spContainer) {
-        spContainer.innerHTML = '';
-        matrixData.species.forEach(sp => {
+    const render = (id, items, selected, fmt, onPick) => {
+        const c = document.getElementById(id);
+        if (!c || !items) return;
+        c.innerHTML = '';
+        items.forEach(item => {
             const div = document.createElement('div');
-            div.className = `chip ${sp.id === selectedSpecies ? 'active-chip' : ''}`;
-            div.innerHTML = `${sp.icon} ${escapeHtml(sp.name)}`;
-            div.onclick = () => { selectedSpecies = sp.id; renderMatrixChips(); };
-            spContainer.appendChild(div);
+            div.className = `chip ${item.id === selected ? 'active-chip' : ''}`;
+            div.innerHTML = fmt(item);
+            div.onclick = () => { onPick(item.id); renderMatrixChips(); };
+            c.appendChild(div);
         });
-    }
+    };
 
-    // 2. Body Types
-    const bodyContainer = document.getElementById('matrixBodyChips');
-    if (bodyContainer) {
-        bodyContainer.innerHTML = '';
-        matrixData.bodyTypes.forEach(bt => {
-            const div = document.createElement('div');
-            div.className = `chip ${bt.id === selectedBodyType ? 'active-chip' : ''}`;
-            div.innerHTML = `✨ ${escapeHtml(bt.name)}`;
-            div.onclick = () => { selectedBodyType = bt.id; renderMatrixChips(); };
-            bodyContainer.appendChild(div);
-        });
-    }
-
-    // 3. Dynamics
-    const dynContainer = document.getElementById('matrixDynamicChips');
-    if (dynContainer) {
-        dynContainer.innerHTML = '';
-        matrixData.dynamics.forEach(dyn => {
-            const div = document.createElement('div');
-            div.className = `chip ${dyn.id === selectedDynamic ? 'active-chip' : ''}`;
-            div.innerHTML = `💖 ${escapeHtml(dyn.name)}`;
-            div.onclick = () => { selectedDynamic = dyn.id; renderMatrixChips(); };
-            dynContainer.appendChild(div);
-        });
-    }
-
-    // 4. Scenarios
-    const scenContainer = document.getElementById('matrixScenarioChips');
-    if (scenContainer) {
-        scenContainer.innerHTML = '';
-        matrixData.scenarios.forEach(sc => {
-            const div = document.createElement('div');
-            div.className = `chip ${sc.id === selectedScenario ? 'active-chip' : ''}`;
-            div.innerHTML = `🎬 ${escapeHtml(sc.title)} (${escapeHtml(sc.category)})`;
-            div.onclick = () => { selectedScenario = sc.id; renderMatrixChips(); };
-            scenContainer.appendChild(div);
-        });
-    }
-
-    // 5. Wardrobes
-    const wardContainer = document.getElementById('matrixWardrobeChips');
-    if (wardContainer) {
-        wardContainer.innerHTML = '';
-        matrixData.wardrobes.forEach(wd => {
-            const div = document.createElement('div');
-            div.className = `chip ${wd.id === selectedWardrobe ? 'active-chip' : ''}`;
-            div.innerHTML = `👗 ${escapeHtml(wd.name)}`;
-            div.onclick = () => { selectedWardrobe = wd.id; renderMatrixChips(); };
-            wardContainer.appendChild(div);
-        });
-    }
+    render('matrixSpeciesChips', matrixData.species, selectedSpecies, sp => `${sp.icon} ${escapeHtml(sp.name)}`, id => { selectedSpecies = id; });
+    render('matrixBodyChips', matrixData.bodyTypes, selectedBodyType, bt => `✨ ${escapeHtml(bt.name)}`, id => { selectedBodyType = id; });
+    render('matrixDynamicChips', matrixData.dynamics, selectedDynamic, d => `💖 ${escapeHtml(d.name)}`, id => { selectedDynamic = id; });
+    render('matrixScenarioChips', matrixData.scenarios, selectedScenario, s => `🎬 ${escapeHtml(s.title)} (${escapeHtml(s.category)})`, id => { selectedScenario = id; });
+    render('matrixWardrobeChips', matrixData.wardrobes, selectedWardrobe, w => `👗 ${escapeHtml(w.name)}`, id => { selectedWardrobe = id; });
 }
 
 async function buildFantasyFromMatrix() {
+    const btn = document.getElementById('btnBuildMatrix');
     const customName = document.getElementById('matrixCustomName')?.value.trim() || '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Manifesting…'; }
     try {
         const resp = await fetch('/api/fantasy-matrix/build', {
             method: 'POST',
@@ -1328,78 +1911,77 @@ async function buildFantasyFromMatrix() {
                 scenarioId: selectedScenario,
                 dynamicId: selectedDynamic,
                 wardrobeId: selectedWardrobe,
-                customName: customName
+                customName
             })
         });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
         const data = await resp.json();
         if (data.ok && data.card) {
             await loadCards();
             selectCompanion(data.card);
-            document.querySelector('[data-tab="chat"]').click();
+            document.querySelector('[data-tab="chat"]')?.click();
+            showToast(`Manifested ${data.card.name}!`, 'success');
         } else {
-            alert('Error building fantasy: ' + (data.error || 'Unknown error'));
+            showToast(data.error || 'Error building fantasy.', 'error');
         }
     } catch (e) {
-        alert('Network error: ' + e.message);
+        showToast('Network error: ' + e.message, 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🚀 Manifest & Chat'; }
     }
 }
 
 async function randomizeFantasyMatrix() {
+    showToast('Rolling random companion…', 'info', 2000);
     try {
         const resp = await fetch('/api/fantasy-matrix/randomize', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' }
         });
+        if (resp.status === 423) { showVaultLockOverlay(); return; }
         const data = await resp.json();
         if (data.ok && data.card) {
             await loadCards();
             selectCompanion(data.card);
-            document.querySelector('[data-tab="chat"]').click();
+            document.querySelector('[data-tab="chat"]')?.click();
+            showToast(`Rolled ${data.card.name}!`, 'success');
         }
     } catch (e) {
-        alert('Randomize error: ' + e.message);
+        showToast('Randomize error: ' + e.message, 'error');
     }
 }
 
+// ── Drag & Drop Card Import ────────────────────────────────────────────────
+function setupDropZone() {
+    const dropZone = document.getElementById('cardDropZone');
+    if (!dropZone) return;
+    ['dragenter', 'dragover'].forEach(evt => {
+        dropZone.addEventListener(evt, (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.add('drag-active');
+        });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+        dropZone.addEventListener(evt, (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.remove('drag-active');
+        });
+    });
+    dropZone.addEventListener('drop', (e) => {
+        const files = e.dataTransfer?.files;
+        if (files && files.length > 0) handleCardFileUpload(files);
+    });
+}
+
+// ── Escaping Utilities ─────────────────────────────────────────────────────
 function escapeHtml(str) {
-    if (!str) return '';
-    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    if (str === null || str === undefined) return '';
+    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 function escapeAttr(str) {
-    if (!str) return '';
-    return str.replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/\n/g, ' ');
+    if (str === null || str === undefined) return '';
+    return String(str).replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/\n/g, ' ');
 }
-
-// Setup universal drag and drop for Tavern / Chub cards
-document.addEventListener('DOMContentLoaded', () => {
-    const dropZone = document.getElementById('cardDropZone');
-    if (dropZone) {
-        ['dragenter', 'dragover'].forEach(evt => {
-            dropZone.addEventListener(evt, (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                dropZone.style.borderColor = 'var(--secondary)';
-                dropZone.style.background = 'rgba(236, 72, 153, 0.15)';
-            });
-        });
-
-        ['dragleave', 'drop'].forEach(evt => {
-            dropZone.addEventListener(evt, (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                dropZone.style.borderColor = 'rgba(139, 92, 246, 0.4)';
-                dropZone.style.background = 'rgba(139, 92, 246, 0.05)';
-            });
-        });
-
-        dropZone.addEventListener('drop', (e) => {
-            const dt = e.dataTransfer;
-            const files = dt.files;
-            if (files && files.length > 0) {
-                handleCardFileUpload(files);
-            }
-        });
-    }
-});
-

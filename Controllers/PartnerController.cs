@@ -83,7 +83,7 @@ public class PartnerController : ControllerBase
     {
         var cardId = string.IsNullOrWhiteSpace(dto.CardId) ? "default_card" : dto.CardId;
         var card = await _db.GetCard(cardId) ?? new CharacterCard { Id = cardId, Name = "Riley Jensen" };
-        var savedWardrobe = await _db.GetSetting($"wardrobe_{cardId}");
+        var savedWardrobe = await _db.GetSetting($"outfit_{cardId}") ?? await _db.GetSetting($"wardrobe_{cardId}");
         var outfit = string.IsNullOrWhiteSpace(dto.Outfit) ? (savedWardrobe ?? "cozy comfortable clothes") : dto.Outfit;
         var setting = string.IsNullOrWhiteSpace(dto.Setting) ? "cozy bedroom" : dto.Setting;
         var anchor = string.IsNullOrWhiteSpace(card.VisualAnchor) ? $"1girl, solo, {card.Name}" : card.VisualAnchor;

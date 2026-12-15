@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Project Sanctuary v2.0 — Sovereign Companion Platform</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏛️</text></svg>">
     <link rel="stylesheet" href="style.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,12 +16,29 @@
         <div class="vault-card">
             <div class="vault-icon">🔐</div>
             <h2>Sanctuary Privacy Vault Locked</h2>
-            <p>100% Local &amp; Offline — Enter your PIN to unlock private chats, memories, diaries, and media.</p>
+            <p>100% Local &amp; Offline — Enter your PIN to unlock private chats, 64-bit HMB memories, diaries, and media.</p>
             <input type="password" id="vaultUnlockPin" inputmode="numeric" placeholder="Enter Privacy PIN" autocomplete="off" onkeydown="if(event.key==='Enter')unlockVaultUi()" />
             <div id="vaultUnlockErr" class="vault-error"></div>
             <button class="btn btn-primary" style="width:100%;" onclick="unlockVaultUi()">🔓 Unlock Sanctuary</button>
         </div>
     </div>
+
+    <!-- Universal Inline Modal (replaces alert/confirm/prompt + Companion Bio) -->
+    <div id="sanctuaryModal" class="modal-backdrop" style="display: none;" onclick="if(event.target===this)closeSanctuaryModal()">
+        <div class="modal-box" id="sanctuaryModalBox">
+            <h3 id="sanctuaryModalTitle">Sanctuary</h3>
+            <div id="sanctuaryModalBody"></div>
+            <div class="modal-actions" id="sanctuaryModalActions"></div>
+        </div>
+    </div>
+
+    <!-- Fullscreen Photo Lightbox -->
+    <div id="photoLightbox" class="modal-backdrop" style="display: none;" onclick="closeLightbox()">
+        <img id="lightboxImg" class="lightbox-img" src="" alt="Full preview" onclick="event.stopPropagation()" />
+    </div>
+
+    <!-- Non-blocking Toast Stack -->
+    <div id="toastContainer" class="toast-container"></div>
 
     <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeMobileSidebar()"></div>
 
@@ -46,19 +64,19 @@
                     <span class="nav-icon">🎭</span> Fantasy Matrix
                 </button>
                 <button class="nav-item" data-tab="moments">
-                    <span class="nav-icon">📸</span> Moments & Diary
+                    <span class="nav-icon">📸</span> Moments &amp; Diary
                 </button>
                 <button class="nav-item" data-tab="partner">
-                    <span class="nav-icon">💖</span> Partner & Wardrobe
+                    <span class="nav-icon">💖</span> Partner &amp; Wardrobe
                 </button>
                 <button class="nav-item" data-tab="loras">
-                    <span class="nav-icon">🎨</span> LoRA & SD Studio
+                    <span class="nav-icon">🎨</span> LoRA &amp; SD Studio
                 </button>
                 <button class="nav-item" data-tab="cards">
                     <span class="nav-icon">🎴</span> Tavern Importer
                 </button>
-                <a href="/database.html" class="nav-item" style="text-decoration: none; color: inherit; display: flex; align-items: center; gap: 10px;">
-                    <span class="nav-icon">🧠</span> HMB Vault Studio
+                <a href="/database.html" class="nav-item">
+                    <span class="nav-icon">🧠</span> HMB Vault Studio <span class="nav-item-ext">↗</span>
                 </a>
                 <button class="nav-item" data-tab="settings">
                     <span class="nav-icon">⚙️</span> System Status
@@ -66,7 +84,11 @@
             </nav>
 
             <div class="companion-selector">
-                <h3>Select Companion</h3>
+                <div class="companion-selector-head">
+                    <h3>Companions</h3>
+                    <span class="pill-count" id="companionCountBadge">0</span>
+                </div>
+                <input type="text" id="sidebarCompanionSearch" class="sidebar-search" placeholder="Filter companions..." oninput="renderCompanionPills()" />
                 <div id="companionPillsList">
                     <!-- Populated by JS -->
                 </div>
@@ -79,20 +101,23 @@
             <header class="top-bar">
                 <div class="active-companion-info">
                     <button class="mobile-menu-btn" onclick="openMobileSidebar()" aria-label="Open menu">☰</button>
-                    <div class="companion-avatar-sm" id="headerAvatar">💃</div>
-                    <div class="header-meta">
-                        <h2 id="headerName">Riley Jensen</h2>
-                        <span class="companion-status" id="headerStatus">💖 100% Unconstrained Devotion</span>
+                    <div class="companion-header-trigger" onclick="openCompanionBioModal()" title="View companion profile & lore">
+                        <div class="companion-avatar-sm" id="headerAvatar">R</div>
+                        <div class="header-meta">
+                            <h2 id="headerName">Riley Jensen</h2>
+                            <span class="companion-status" id="headerStatus">💖 100% Unconstrained Devotion</span>
+                        </div>
                     </div>
                 </div>
                 <div class="top-actions">
                     <button class="btn btn-outline btn-compact" onclick="triggerInstantSelfie()" title="Generate Local Selfie">📷 <span class="btn-hide-xs">Selfie</span></button>
+                    <button class="btn btn-outline btn-compact" onclick="confirmResetChat()" title="Clear chat with current companion">🧹 <span class="btn-hide-xs">Reset</span></button>
                     <button class="btn btn-outline btn-compact" id="vaultQuickBtn" onclick="quickLockVault()" title="Lock Privacy Vault">🔒 <span class="btn-hide-xs">Lock</span></button>
                     <button class="btn btn-primary btn-compact" onclick="openStatusTab()" title="Sovereign System Status">⚡ <span class="btn-hide-xs">Status</span></button>
                 </div>
             </header>
 
-            <!-- 1. Private Chat View (Default Active on Reload) -->
+            <!-- 1. Private Chat View -->
             <section id="tab-chat" class="tab-page active">
                 <div class="chat-container">
                     <div class="message-history" id="messageHistory">
@@ -102,10 +127,10 @@
                     <!-- Suggested Action Chips -->
                     <div class="action-chips">
                         <div class="chip" onclick="sendActionChip('*Hug her gently*')">*Hug her gently*</div>
-                        <div class="chip" onclick="sendActionChip('*Lean in close and tease her*')">*Lean in close and tease her*</div>
+                        <div class="chip" onclick="sendActionChip('*Lean in close and tease her*')">*Lean in close &amp; tease*</div>
                         <div class="chip" onclick="sendActionChip('📷 Can you send me a cute selfie?')">📷 Request Selfie</div>
                         <div class="chip" onclick="sendActionChip('*Hold her hand softly*')">*Hold her hand*</div>
-                        <div class="chip" onclick="sendActionChip('🥐 How was your shift today?')">🥐 Ask about her day</div>
+                        <div class="chip" onclick="sendActionChip('🥐 How was your day?')">🥐 Ask about her day</div>
                     </div>
 
                     <div class="chat-input-wrapper">
@@ -117,99 +142,102 @@
 
             <!-- 2. Explore Lounge -->
             <section id="tab-lounge" class="tab-page">
-                <div style="margin-bottom: 14px;">
-                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 4px;">🔥 Fantasy & Companion Lounge</h2>
-                    <p style="color: var(--text-muted); font-size: 13px;">Explore an infinite universe of intimate fantasies—from futanari and kitsunes to vampires, dragonesses, alien empresses, and cybernetic companions.</p>
+                <div class="page-header">
+                    <div>
+                        <h2>🔥 Fantasy &amp; Companion Lounge</h2>
+                        <p>Explore sovereign companions or manifest brand-new characters locally — zero cloud tracking, stored natively in 64-bit HMB.</p>
+                    </div>
+                    <a href="/matrix.html" class="btn btn-outline">🌌 Full Matrix Wizard ↗</a>
                 </div>
 
                 <!-- Instant Fantasy Creator Bar -->
-                <div class="card-hero" style="margin-bottom: 14px; background: linear-gradient(135deg, rgba(139, 92, 246, 0.15), rgba(236, 72, 153, 0.1)); border: 1px solid rgba(139, 92, 246, 0.4);">
-                    <div style="display: flex; gap: 10px; align-items: center;">
-                        <input type="text" id="customFantasyInput" placeholder="✨ Type any fantasy (e.g. 'Goth Kitsune yandere who is obsessed with you', 'Curvy Dark Elf Queen', 'Submissive Lamia familiar')..." style="flex: 1; padding: 12px 18px; border-radius: 14px; background: rgba(0,0,0,0.5); border: 1px solid var(--border-glass); color: #fff; font-size: 14px; font-family: inherit;" />
+                <div class="panel-card accent-purple" style="margin-bottom: 14px;">
+                    <div class="input-row">
+                        <input type="text" id="customFantasyInput" class="field-input" style="flex: 1 1 260px;" placeholder="✨ Describe any companion (e.g. 'Goth Kitsune scholar', 'Curvy Dark Elf Queen', 'Playful cyber mechanic')..." onkeydown="if(event.key==='Enter')createCustomFantasy()" />
                         <button class="btn btn-primary" id="btnCreateFantasy" onclick="createCustomFantasy()">Generate Fantasy ✨</button>
                     </div>
                 </div>
 
                 <!-- Universal Card Importer Dropzone -->
-                <div class="card-hero" id="cardDropZone" style="margin-bottom: 18px; border: 2px dashed rgba(139, 92, 246, 0.4); text-align: center; cursor: pointer; padding: 18px; background: rgba(139, 92, 246, 0.05); transition: all 0.2s;" onclick="document.getElementById('cardFileInput').click()">
-                    <div style="font-size: 16px; font-weight: 700; margin-bottom: 4px; color: #c084fc;">📥 Drag & Drop Any Character Card (.PNG or .JSON)</div>
-                    <div style="font-size: 12px; color: var(--text-muted);">Supports all Tavern V1/V2/V3, Chub, SillyTavern, JanitorAI, & custom archetypes. Click or drop to import instantly.</div>
+                <div class="dropzone-card" id="cardDropZone" style="margin-bottom: 16px;" onclick="document.getElementById('cardFileInput').click()">
+                    <div style="font-size: 15px; font-weight: 700; margin-bottom: 3px; color: #c084fc;">📥 Drag &amp; Drop Character Card (.PNG or .JSON)</div>
+                    <div style="font-size: 12px; color: var(--text-muted);">Supports Tavern V1/V2/V3, Chub, SillyTavern &amp; Sanctuary specs. Click or drop to import directly into 64-bit HMB.</div>
                     <input type="file" id="cardFileInput" accept=".png,.json,.card" style="display: none;" onchange="handleCardFileUpload(this.files)" />
                 </div>
 
-                <div class="action-chips" style="margin-bottom: 18px;">
+                <!-- Archetype Filter Bar (flex-shrink: 0 so it never collapses) -->
+                <div class="filter-chips" id="loungeFilterChips">
                     <div class="chip active-chip" id="filter-all" onclick="filterLounge('all')">✨ All Fantasies</div>
-                    <div class="chip" id="filter-futa" onclick="filterLounge('futa')">🍆 Futa & Intersex</div>
-                    <div class="chip" id="filter-kemono" onclick="filterLounge('kemono')">🦊 Kitsune & Neko</div>
-                    <div class="chip" id="filter-demon" onclick="filterLounge('demon')">🧛‍♀️ Vampire & Succubus</div>
-                    <div class="chip" id="filter-dragon" onclick="filterLounge('dragon')">🐉 Dragons & Monsters</div>
-                    <div class="chip" id="filter-mythic" onclick="filterLounge('mythic')">🧝‍♀️ Dark Elves & Sirens</div>
-                    <div class="chip" id="filter-scifi" onclick="filterLounge('scifi')">👽 Aliens & Cyborgs</div>
-                    <div class="chip" id="filter-twins" onclick="filterLounge('twins')">👯‍♀️ Twins & Duos</div>
-                    <div class="chip" id="filter-human" onclick="filterLounge('human')">🔧 Tomboy & Human</div>
+                    <div class="chip" id="filter-futa" onclick="filterLounge('futa')">🍆 Futa &amp; Intersex</div>
+                    <div class="chip" id="filter-kemono" onclick="filterLounge('kemono')">🦊 Kitsune &amp; Neko</div>
+                    <div class="chip" id="filter-demon" onclick="filterLounge('demon')">🧛‍♀️ Vampire &amp; Succubus</div>
+                    <div class="chip" id="filter-dragon" onclick="filterLounge('dragon')">🐉 Dragons &amp; Monsters</div>
+                    <div class="chip" id="filter-mythic" onclick="filterLounge('mythic')">🧝‍♀️ Dark Elves &amp; Sirens</div>
+                    <div class="chip" id="filter-scifi" onclick="filterLounge('scifi')">👽 Aliens &amp; Cyborgs</div>
+                    <div class="chip" id="filter-twins" onclick="filterLounge('twins')">👯‍♀️ Twins &amp; Duos</div>
+                    <div class="chip" id="filter-human" onclick="filterLounge('human')">🔧 Tomboy &amp; Human</div>
                 </div>
+
                 <div class="grid-cards" id="loungeCardsGrid">
                     <!-- Populated by JS -->
                 </div>
             </section>
 
-            <!-- 3. Fantasy Matrix Studio & Scenario Picker -->
+            <!-- 3. Fantasy Matrix Studio -->
             <section id="tab-matrix" class="tab-page">
-                <div style="margin-bottom: 16px;">
-                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 4px;">🎭 Fantasy Matrix Studio</h2>
-                    <p style="color: var(--text-muted); font-size: 13px;">Mix & match any species, body type, intimate scenario, and dynamic from the database, or roll random!</p>
+                <div class="page-header">
+                    <div>
+                        <h2>🎭 Fantasy Matrix Studio</h2>
+                        <p>Quick-mix species, silhouette, dynamic, scenario, and attire — or open the 7-step Advanced Wizard with voice auditioning &amp; memory seeds.</p>
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <a href="/matrix.html" class="btn btn-outline">🌌 Advanced 7-Step Wizard ↗</a>
+                        <button class="btn btn-outline" onclick="randomizeFantasyMatrix()">🎲 Surprise Me</button>
+                        <button class="btn btn-primary" id="btnBuildMatrix" onclick="buildFantasyFromMatrix()">🚀 Manifest &amp; Chat</button>
+                    </div>
                 </div>
 
-                <div style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
-                    <button class="btn btn-outline" onclick="randomizeFantasyMatrix()">🎲 Surprise Me (Roll Random Fantasy)</button>
-                    <button class="btn btn-primary" onclick="buildFantasyFromMatrix()">🚀 Manifest & Launch Fantasy</button>
-                </div>
+                <div class="page-max" style="max-width: 1000px;">
+                    <div class="panel-card">
+                        <div class="panel-title">Companion Name (Optional)</div>
+                        <input type="text" id="matrixCustomName" class="field-input" style="width: 100%;" placeholder="e.g. Aeris, Seraphina, Kira (leave blank to auto-name)" />
+                    </div>
 
-                <!-- Custom Name -->
-                <div class="card-hero" style="margin-bottom: 16px;">
-                    <h3 style="font-size: 15px; margin-bottom: 8px;">Companion Name (Optional)</h3>
-                    <input type="text" id="matrixCustomName" placeholder="e.g. Aeris, Seraphina, Kira (or leave blank to auto-name)" style="width: 100%; padding: 10px 14px; border-radius: 12px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-glass); color: #fff;" />
-                </div>
+                    <div class="panel-card">
+                        <div class="panel-title">1. Species &amp; Fantasy Archetype</div>
+                        <div id="matrixSpeciesChips" class="filter-chips" style="padding-bottom: 0;"></div>
+                    </div>
 
-                <!-- 1. Species / Archetype -->
-                <div class="card-hero" style="margin-bottom: 16px;">
-                    <h3 style="font-size: 15px; margin-bottom: 10px;">1. Select Species & Fantasy Archetype</h3>
-                    <div id="matrixSpeciesChips" class="action-chips" style="flex-wrap: wrap;"></div>
-                </div>
+                    <div class="panel-card">
+                        <div class="panel-title">2. Body Silhouette &amp; Anatomy</div>
+                        <div id="matrixBodyChips" class="filter-chips" style="padding-bottom: 0;"></div>
+                    </div>
 
-                <!-- 2. Body Type & Anatomy -->
-                <div class="card-hero" style="margin-bottom: 16px;">
-                    <h3 style="font-size: 15px; margin-bottom: 10px;">2. Select Body Silhouette & Anatomy</h3>
-                    <div id="matrixBodyChips" class="action-chips" style="flex-wrap: wrap;"></div>
-                </div>
+                    <div class="panel-card">
+                        <div class="panel-title">3. Intimate Dynamic &amp; Personality</div>
+                        <div id="matrixDynamicChips" class="filter-chips" style="padding-bottom: 0;"></div>
+                    </div>
 
-                <!-- 3. Intimate Dynamic -->
-                <div class="card-hero" style="margin-bottom: 16px;">
-                    <h3 style="font-size: 15px; margin-bottom: 10px;">3. Select Intimate Dynamic & Personality</h3>
-                    <div id="matrixDynamicChips" class="action-chips" style="flex-wrap: wrap;"></div>
-                </div>
+                    <div class="panel-card">
+                        <div class="panel-title">4. Scenario &amp; Starter Hook</div>
+                        <div id="matrixScenarioChips" class="filter-chips" style="padding-bottom: 0;"></div>
+                    </div>
 
-                <!-- 4. Scenario & Setting -->
-                <div class="card-hero" style="margin-bottom: 16px;">
-                    <h3 style="font-size: 15px; margin-bottom: 10px;">4. Select Scenario & Starter Hook</h3>
-                    <div id="matrixScenarioChips" class="action-chips" style="flex-wrap: wrap;"></div>
-                </div>
-
-                <!-- 5. Initial Wardrobe -->
-                <div class="card-hero" style="margin-bottom: 24px;">
-                    <h3 style="font-size: 15px; margin-bottom: 10px;">5. Select Initial Attire / State</h3>
-                    <div id="matrixWardrobeChips" class="action-chips" style="flex-wrap: wrap;"></div>
+                    <div class="panel-card" style="margin-bottom: 16px;">
+                        <div class="panel-title">5. Initial Attire / State</div>
+                        <div id="matrixWardrobeChips" class="filter-chips" style="padding-bottom: 0;"></div>
+                    </div>
                 </div>
             </section>
 
             <!-- 4. Moments & Secret Diary Vault -->
             <section id="tab-moments" class="tab-page">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                <div class="page-header">
                     <div>
-                        <h2 style="font-size: 24px; font-weight: 800;">📸 Private Moments & Diary</h2>
-                        <p style="color: var(--text-muted); font-size: 13px;">Unlocked selfies and personal diary entries for the active companion.</p>
+                        <h2>📸 Private Moments &amp; Diary</h2>
+                        <p>Local selfies and personal diary reflections stored exclusively in your 64-bit HMB vault.</p>
                     </div>
-                    <div style="display: flex; gap: 8px;">
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                         <button class="btn btn-primary" id="btnShowPhotos" onclick="switchMomentsSubTab('photos')">Photos 📸</button>
                         <button class="btn btn-outline" id="btnShowDiary" onclick="switchMomentsSubTab('diary')">Secret Diary 📖</button>
                     </div>
@@ -219,135 +247,259 @@
                     <!-- Photos rendered by JS -->
                 </div>
 
-                <div id="momentsDiaryView" style="display: none; display: flex; flex-direction: column; gap: 14px;">
+                <div id="momentsDiaryView" style="display: none; flex-direction: column; gap: 14px;">
                     <!-- Diary entries rendered by JS -->
                 </div>
             </section>
 
-            <!-- 4. Partner & Wardrobe -->
+            <!-- 5. Partner, Wardrobe, Voice, Persona & 64-Bit HMB Memories -->
             <section id="tab-partner" class="tab-page">
-                <div style="max-width: 700px;">
-                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 16px;">💖 Partner Customization</h2>
-                    
-                    <div class="card-hero" style="margin-bottom: 20px;">
-                        <h3 style="margin-bottom: 10px; font-size: 16px;">Active Mood</h3>
-                        <div style="display: flex; gap: 10px;">
-                            <button class="btn btn-outline" onclick="setMood('CozyCaring')">Cozy Caring 🥐</button>
-                            <button class="btn btn-outline" onclick="setMood('PlayfulWitty')">Playful Witty 😉</button>
+                <div class="page-header">
+                    <div>
+                        <h2>💖 Partner, Wardrobe &amp; HMB Memory</h2>
+                        <p>Customize mood, outfit, offline neural voice, your personal profile, and 64-bit HMB cognitive anchors.</p>
+                    </div>
+                </div>
+
+                <div class="page-max">
+                    <!-- Active Partner Live Status -->
+                    <div class="panel-card accent-purple" id="partnerStatusBanner">
+                        <div class="partner-banner">
+                            <div class="card-avatar-lg" id="partnerAvatarLg">R</div>
+                            <div class="partner-banner-meta">
+                                <div style="font-size: 18px; font-weight: 800; color: #fff;" id="partnerStatusName">Riley Jensen</div>
+                                <div style="font-size: 12.5px; color: var(--text-soft); margin-top: 2px;" id="partnerStatusStage">Devoted Partner · 100% Sovereign Local Bond</div>
+                                <div class="partner-activity-badge" id="partnerCurrentActivity">✨ Right here with you</div>
+                            </div>
                         </div>
                     </div>
 
-                    <div class="card-hero" style="margin-bottom: 20px;">
-                        <h3 style="margin-bottom: 10px; font-size: 16px;">Custom Active Wardrobe</h3>
-                        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">Specify any custom outfit tags for future selfies and scenes:</p>
-                        <input type="text" id="wardrobeInput" placeholder="e.g. vintage leather jacket and ripped jeans" style="width: 100%; padding: 12px 16px; border-radius: 12px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-glass); color: #fff; margin-bottom: 12px;" />
-                        <button class="btn btn-primary" onclick="saveWardrobe()">Apply Outfit 👗</button>
-                    </div>
-
-                    <div class="card-hero" style="margin-bottom: 20px;">
-                        <h3 style="margin-bottom: 10px; font-size: 16px;">Send Surprise Gift</h3>
-                        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                            <button class="btn btn-outline" onclick="sendGift('Flowers 💐')">Flowers 💐</button>
-                            <button class="btn btn-outline" onclick="sendGift('Chocolates 🍫')">Chocolates 🍫</button>
-                            <button class="btn btn-outline" onclick="sendGift('Diamond Ring 💍')">Diamond Ring 💍</button>
-                            <button class="btn btn-outline" onclick="sendGift('Warm Coffee ☕')">Warm Coffee ☕</button>
+                    <!-- Mood Selector -->
+                    <div class="panel-card">
+                        <div class="panel-title">Active Mood &amp; Temperament</div>
+                        <p class="panel-sub">Shapes tone, pacing, and emotional energy during private chats:</p>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;" id="moodButtonsGroup">
+                            <button class="btn btn-outline" data-mood="CozyCaring" onclick="setMood('CozyCaring')">🥐 Cozy Caring</button>
+                            <button class="btn btn-outline" data-mood="PlayfulWitty" onclick="setMood('PlayfulWitty')">😉 Playful Witty</button>
+                            <button class="btn btn-outline" data-mood="PassionateIntimate" onclick="setMood('PassionateIntimate')">🔥 Passionate Intimate</button>
+                            <button class="btn btn-outline" data-mood="LoyalProtective" onclick="setMood('LoyalProtective')">🛡️ Loyal Protective</button>
                         </div>
                     </div>
 
-                    <div class="card-hero">
-                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-                            <h3 style="font-size: 16px;">🧠 64-Bit HMB Cognitive Memories</h3>
-                            <button class="btn btn-outline" style="padding:5px 10px; font-size:11px;" onclick="loadCompanionMemories()">🔄 Refresh</button>
+                    <!-- Wardrobe Presets + Custom Outfit -->
+                    <div class="panel-card">
+                        <div class="panel-title">
+                            <span>👗 Active Wardrobe &amp; Selfie Attire</span>
+                            <span id="activeOutfitBadge" class="source-pill">Default Outfit</span>
                         </div>
-                        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">Stored natively in your 64-bit <code>sanctuary.hmb</code> binary vault with 128-dim semantic vector recall — zero SQLite, zero cloud uploads.</p>
-                        <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
-                            <select id="newMemoryCategory" style="padding:10px 12px; border-radius:12px; background:rgba(0,0,0,0.45); border:1px solid var(--border-glass); color:#c084fc; font-size:12px; font-weight:700;">
+                        <p class="panel-sub">Pick a preset outfit or describe any custom attire for future selfies and scenes:</p>
+                        <div id="wardrobePresetsList" style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;"></div>
+                        <div class="input-row">
+                            <input type="text" id="wardrobeInput" class="field-input" style="flex: 1 1 220px;" placeholder="e.g. vintage leather jacket and ripped jeans" onkeydown="if(event.key==='Enter')saveWardrobe()" />
+                            <button class="btn btn-primary" onclick="saveWardrobe()">Apply Outfit 👗</button>
+                        </div>
+                    </div>
+
+                    <!-- Offline Voice Selector -->
+                    <div class="panel-card">
+                        <div class="panel-title">🎙️ Offline Neural Voice</div>
+                        <p class="panel-sub">Synthesized 100% locally via Vocal Forge / Kokoro / offline SAPI — zero cloud TTS calls:</p>
+                        <div class="input-row">
+                            <select id="partnerVoiceSelect" class="field-select" style="flex: 1 1 220px;">
+                                <option value="af_heart">Heart — Warm &amp; Loving Female</option>
+                                <option value="af_bella">Bella — Playful &amp; Fiery Female</option>
+                                <option value="af_sarah">Sarah — Sultry &amp; Mature Female</option>
+                                <option value="af_nicole">Nicole — Soft &amp; Intimate Female</option>
+                                <option value="af_sky">Sky — Whispery &amp; Serene Female</option>
+                                <option value="bf_emma">Emma — Refined British Female</option>
+                                <option value="am_adam">Adam — Deep Resonant Male</option>
+                                <option value="am_michael">Michael — Warm &amp; Charming Male</option>
+                            </select>
+                            <button class="btn btn-outline" onclick="testPartnerVoice()">🔊 Preview</button>
+                            <button class="btn btn-primary" onclick="savePartnerVoice()">💾 Save Voice</button>
+                        </div>
+                    </div>
+
+                    <!-- Send Surprise Gift -->
+                    <div class="panel-card">
+                        <div class="panel-title">🎁 Send Surprise Gift</div>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                            <button class="btn btn-outline" onclick="sendGift('Flowers 💐')">💐 Flowers</button>
+                            <button class="btn btn-outline" onclick="sendGift('Chocolates 🍫')">🍫 Chocolates</button>
+                            <button class="btn btn-outline" onclick="sendGift('Diamond Ring 💍')">💍 Diamond Ring</button>
+                            <button class="btn btn-outline" onclick="sendGift('Warm Coffee ☕')">☕ Warm Coffee</button>
+                        </div>
+                    </div>
+
+                    <!-- 64-Bit HMB Cognitive Memories + Semantic Recall -->
+                    <div class="panel-card accent-pink">
+                        <div class="panel-title">
+                            <span>🧠 64-Bit HMB Cognitive Memories</span>
+                            <button class="btn btn-outline" style="padding: 5px 11px; font-size: 11.5px;" onclick="loadCompanionMemories()">🔄 Refresh</button>
+                        </div>
+                        <p class="panel-sub">Stored natively in your 64-bit <code>sanctuary.hmb</code> binary vault with 128-dim semantic vector recall — zero SQLite, zero cloud uploads.</p>
+
+                        <div class="input-row" style="margin-bottom: 10px;">
+                            <select id="newMemoryCategory" class="field-select" style="color: #c084fc; font-weight: 700;">
                                 <option value="EMOTIONAL">EMOTIONAL</option>
                                 <option value="CORE_IDENTITY">CORE_IDENTITY</option>
                                 <option value="SEMANTIC">SEMANTIC</option>
                                 <option value="EPISODIC">EPISODIC</option>
                             </select>
-                            <input type="text" id="newMemoryInput" placeholder="Add a permanent 64-bit HMB memory anchor..." style="flex:1; min-width:180px; padding:10px 14px; border-radius:12px; background:rgba(0,0,0,0.35); border:1px solid var(--border-glass); color:#fff; font-size:13px;" onkeydown="if(event.key==='Enter')addCompanionMemory()" />
-                            <button class="btn btn-primary" onclick="addCompanionMemory()">💾 Commit Anchor</button>
+                            <input type="text" id="newMemoryInput" class="field-input" style="flex: 1 1 200px;" placeholder="Commit a permanent 64-bit HMB memory anchor..." onkeydown="if(event.key==='Enter')addCompanionMemory()" />
+                            <button class="btn btn-primary" onclick="addCompanionMemory()">💾 Commit</button>
                         </div>
-                        <div id="companionMemoriesList" style="display:flex; flex-direction:column; gap:8px;">
-                            <p style="font-size:12px; color:var(--text-muted);">Select a companion to view saved HMB memory anchors.</p>
+
+                        <div class="input-row" style="margin-bottom: 12px;">
+                            <input type="text" id="hmbSemanticQuery" class="field-input" style="flex: 1 1 200px;" placeholder="🔎 Semantic recall search across HMB vectors..." onkeydown="if(event.key==='Enter')searchHmbMemories()" />
+                            <button class="btn btn-outline" onclick="searchHmbMemories()">Search Vectors</button>
+                            <button class="btn btn-outline" id="btnClearHmbSearch" style="display: none;" onclick="clearHmbSearch()">Clear</button>
                         </div>
+
+                        <div id="companionMemoriesList" style="display: flex; flex-direction: column; gap: 8px;">
+                            <p style="font-size: 12px; color: var(--text-muted);">Loading HMB memory anchors...</p>
+                        </div>
+                    </div>
+
+                    <!-- Your Sovereign Profile / Persona -->
+                    <div class="panel-card">
+                        <div class="panel-title">
+                            <span>👤 Your Sovereign Profile &amp; Persona</span>
+                            <span style="font-size: 11px; color: var(--text-muted); font-weight: 500;">Injected privately into all companion chats</span>
+                        </div>
+                        <div class="field-grid-2" style="margin-bottom: 12px;">
+                            <div class="field-group">
+                                <label>Your Name</label>
+                                <input type="text" id="profUserName" class="field-input" placeholder="Your name" />
+                            </div>
+                            <div class="field-group">
+                                <label>Pet Name / Nickname</label>
+                                <input type="text" id="profNickname" class="field-input" placeholder="e.g. babe, love" />
+                            </div>
+                            <div class="field-group">
+                                <label>Hobbies &amp; Interests</label>
+                                <input type="text" id="profHobbies" class="field-input" placeholder="Gaming, Tech, Music..." />
+                            </div>
+                            <div class="field-group">
+                                <label>Favorite Foods &amp; Drinks</label>
+                                <input type="text" id="profFoods" class="field-input" placeholder="Coffee, Pizza, Steak..." />
+                            </div>
+                            <div class="field-group">
+                                <label>Love Language</label>
+                                <input type="text" id="profLoveLang" class="field-input" placeholder="Words of Affirmation & Quality Time" />
+                            </div>
+                            <div class="field-group">
+                                <label>Personal Notes</label>
+                                <input type="text" id="profNotes" class="field-input" placeholder="Night owl, values privacy & loyalty..." />
+                            </div>
+                        </div>
+                        <button class="btn btn-primary" onclick="saveUserProfile()">💾 Save Your Profile</button>
                     </div>
                 </div>
             </section>
 
-            <!-- 5. LoRA & SD Visual Engine Studio -->
+            <!-- 6. LoRA & SD Visual Engine Studio -->
             <section id="tab-loras" class="tab-page">
-                <div style="margin-bottom: 16px;">
-                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 4px;">🎨 LoRA & Diffusion Models Studio</h2>
-                    <p style="color: var(--text-muted); font-size: 13px;">Manage specialized body types, anatomical LoRAs, and download new models for zero-downtime switching.</p>
+                <div class="page-header">
+                    <div>
+                        <h2>🎨 LoRA &amp; Diffusion Models Studio</h2>
+                        <p>Manage local Diffusion checkpoints and LoRAs across <code>~/HavenSuite/models/</code> and local SD folders with zero-downtime hot-swapping.</p>
+                    </div>
+                    <button class="btn btn-outline" onclick="loadInstalledLoras()">🔄 Refresh Models</button>
                 </div>
 
                 <!-- Download New LoRA Bar -->
-                <div class="card-hero" style="margin-bottom: 18px; border: 1px solid rgba(139, 92, 246, 0.4);">
-                    <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 6px; color: #c084fc;">📥 Download New LoRA / Safetensors</h3>
-                    <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">Paste any direct download URL from CivitAI or HuggingFace (e.g. specialized body types, poses, fantasy accessories):</p>
-                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                        <input type="text" id="loraDownloadUrl" placeholder="https://civitai.com/api/download/models/... or https://huggingface.co/..." style="flex: 1; min-width: 260px; padding: 12px 16px; border-radius: 12px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-glass); color: #fff;" />
-                        <input type="text" id="loraCustomName" placeholder="Custom Name (e.g. futa_v2, thick_curves)" style="width: 200px; padding: 12px 16px; border-radius: 12px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-glass); color: #fff;" />
+                <div class="panel-card accent-purple" style="margin-bottom: 16px;">
+                    <div class="panel-title" style="color: #c084fc;">📥 Download New LoRA (.safetensors / .gguf)</div>
+                    <p class="panel-sub">Paste a direct HTTPS download link from CivitAI or HuggingFace (SSRF-protected &amp; saved strictly inside your local LoRAs folder):</p>
+                    <div class="input-row">
+                        <input type="text" id="loraDownloadUrl" class="field-input" style="flex: 2 1 260px;" placeholder="https://civitai.com/api/download/models/... or https://huggingface.co/..." />
+                        <input type="text" id="loraCustomName" class="field-input" style="flex: 1 1 170px;" placeholder="Custom Name (optional)" />
                         <button class="btn btn-primary" id="btnDownloadLora" onclick="downloadNewLora()">Download LoRA 🚀</button>
                     </div>
                 </div>
 
                 <!-- Active Base Checkpoint Switcher -->
-                <div class="card-hero" style="margin-bottom: 18px; border: 1px solid rgba(236, 72, 153, 0.4);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                        <h3 style="font-size: 16px; font-weight: 700; color: #f472b6;">⚡ Active Base Checkpoint Engine</h3>
-                        <span id="activeBaseModelBadge" style="font-size: 12px; background: rgba(236, 72, 153, 0.2); color: #f472b6; padding: 4px 10px; border-radius: 8px; font-weight: 700;">Loading...</span>
+                <div class="panel-card accent-pink" style="margin-bottom: 18px;">
+                    <div class="panel-title">
+                        <span style="color: #f472b6;">⚡ Active Base Checkpoint Engine</span>
+                        <span id="activeBaseModelBadge" class="size-pill">Loading...</span>
                     </div>
-                    <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">Hot-swap between base models (e.g. DreamShaper8 LCM, Pony Diffusion XL, SDXL) with zero server downtime:</p>
+                    <p class="panel-sub">Hot-swap between local base checkpoints (DreamShaper, Pony XL, SDXL, FLUX) with zero server downtime:</p>
                     <div id="baseModelsList" style="display: flex; gap: 10px; flex-wrap: wrap;">
                         <!-- Populated by JS -->
                     </div>
                 </div>
 
                 <!-- Installed LoRAs Grid -->
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <h3 style="font-size: 18px; font-weight: 700;">Installed LoRAs in <code style="font-size: 13px; color: #ec4899;">models/lora-models/</code></h3>
-                    <button class="btn btn-outline" style="padding: 6px 14px; font-size: 12px;" onclick="loadInstalledLoras()">🔄 Refresh LoRAs</button>
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; flex-shrink: 0;">
+                    <h3 style="font-size: 17px; font-weight: 700;">Installed LoRAs <span style="font-size: 12.5px; color: var(--text-muted); font-weight: 500;">(HavenSuite &amp; Local SD)</span></h3>
+                    <span id="loraCountPill" class="pill-count">0 LoRAs</span>
                 </div>
                 <div class="grid-cards" id="lorasGrid">
                     <!-- Populated by JS -->
                 </div>
             </section>
 
-            <!-- 6. Tavern Card Importer -->
+            <!-- 7. Tavern Card Importer -->
             <section id="tab-cards" class="tab-page">
-                <div style="max-width: 700px;">
-                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 16px;">🎴 Tavern V2 Card & JSON Importer</h2>
-                    <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 16px;">Paste character JSON or drop Tavern Card specs below to import instantly into your 64-bit HMB vault:</p>
-                    
-                    <textarea id="importJsonText" rows="12" placeholder='{"name": "...", "description": "...", "personality": "...", "first_mes": "..."}' style="width: 100%; padding: 14px; border-radius: 14px; background: rgba(0,0,0,0.4); border: 1px solid var(--border-glass); color: #fff; font-family: monospace; margin-bottom: 14px;"></textarea>
-                    
-                    <button class="btn btn-primary" onclick="importCardJson()">Import Character Card ➔</button>
+                <div class="page-header">
+                    <div>
+                        <h2>🎴 Tavern V2 Card &amp; JSON Importer</h2>
+                        <p>Paste Tavern V1/V2/V3 character JSON below or upload a PNG card in the Lounge to import instantly into your 64-bit HMB vault.</p>
+                    </div>
+                </div>
+                <div class="page-max">
+                    <div class="panel-card">
+                        <textarea id="importJsonText" class="field-textarea" rows="12" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; margin-bottom: 14px;" placeholder='{"name": "...", "description": "...", "personality": "...", "first_mes": "..."}'></textarea>
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                            <button class="btn btn-primary" onclick="importCardJson()">Import Character Card ➔</button>
+                            <button class="btn btn-outline" onclick="document.getElementById('importJsonText').value=''">Clear</button>
+                        </div>
+                    </div>
                 </div>
             </section>
 
-            <!-- 6. System Status -->
+            <!-- 8. Sovereign System Status, Local LLM Models & Privacy Vault -->
             <section id="tab-settings" class="tab-page">
-                <div style="max-width: 760px;">
-                    <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 16px;">⚙️ Sovereign System Status &amp; Privacy Vault</h2>
-                    <div class="card-hero" id="statusBox" style="margin-bottom: 16px;">
-                        <p>Loading server diagnostics...</p>
+                <div class="page-header">
+                    <div>
+                        <h2>⚙️ Sovereign System Status &amp; Privacy Vault</h2>
+                        <p>Inspect local Ash Forge / HavenSuite engines, switch local GGUF models, and arm your PBKDF2-SHA256 Privacy Vault PIN.</p>
                     </div>
-                    <div class="card-hero" style="border-color: rgba(16, 185, 129, 0.35);">
-                        <h3 style="font-size: 16px; margin-bottom: 8px; color: #34d399;">🔐 Privacy Vault PIN Protection</h3>
-                        <p style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 12px;">Protect all private chats, memories, diaries, database tables, and generated selfies with a PBKDF2-SHA256 hashed PIN. Zero telemetry — everything stays strictly on your hardware.</p>
-                        <div id="vaultStatusBadge" style="font-size: 12.5px; margin-bottom: 12px; color: #cbd5e1;">Checking vault status...</div>
-                        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
-                            <input type="password" id="vaultPinCurrent" inputmode="numeric" placeholder="Current PIN (if set)" style="flex:1; min-width:150px; padding:10px 12px; border-radius:10px; background:rgba(0,0,0,0.35); border:1px solid var(--border-glass); color:#fff; font-size:13px;" />
-                            <input type="password" id="vaultPinNew" inputmode="numeric" placeholder="New PIN (4+ chars)" style="flex:1; min-width:150px; padding:10px 12px; border-radius:10px; background:rgba(0,0,0,0.35); border:1px solid var(--border-glass); color:#fff; font-size:13px;" />
+                    <button class="btn btn-outline" onclick="checkHealth(); loadLocalLlmModels();">🔄 Refresh</button>
+                </div>
+
+                <div class="page-max">
+                    <div class="panel-card" id="statusBox">
+                        <p style="color: var(--text-muted); font-size: 13px;">Loading server diagnostics...</p>
+                    </div>
+
+                    <!-- Local LLM GGUF Model Registry -->
+                    <div class="panel-card accent-purple">
+                        <div class="panel-title">
+                            <span>🤖 Local GGUF Models Registry</span>
+                            <span id="llmModelsCountBadge" class="pill-count">Scanning...</span>
                         </div>
-                        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <p class="panel-sub">Discovered automatically across <code>~/HavenSuite/models/llm/</code> and local model folders. Hot-swap anytime with zero cloud calls:</p>
+                        <div id="localLlmModelsList" style="display: flex; flex-direction: column; gap: 8px;">
+                            <p style="font-size: 12.5px; color: var(--text-muted);">Scanning local GGUF models...</p>
+                        </div>
+                    </div>
+
+                    <!-- Privacy Vault PIN Gate -->
+                    <div class="panel-card accent-emerald">
+                        <div class="panel-title" style="color: #34d399;">🔐 Privacy Vault PIN Protection</div>
+                        <p class="panel-sub">Lock all private chats, 64-bit HMB memories, diaries, tables, and selfies behind a salted PBKDF2-SHA256 PIN with automatic lockout protection.</p>
+                        <div id="vaultStatusBadge" style="font-size: 12.5px; margin-bottom: 12px; color: #cbd5e1;">Checking vault status...</div>
+                        <div class="input-row" style="margin-bottom: 12px;">
+                            <input type="password" id="vaultPinCurrent" class="field-input" style="flex: 1 1 160px;" inputmode="numeric" placeholder="Current PIN (if set)" />
+                            <input type="password" id="vaultPinNew" class="field-input" style="flex: 1 1 160px;" inputmode="numeric" placeholder="New PIN (4+ chars)" />
+                        </div>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                             <button class="btn btn-primary" onclick="saveVaultPin()">Save PIN</button>
                             <button class="btn btn-outline" onclick="quickLockVault()">🔒 Lock Now</button>
-                            <button class="btn btn-outline" onclick="clearVaultPin()" style="border-color:rgba(239,68,68,0.4); color:#fca5a5;">Remove PIN</button>
+                            <button class="btn btn-danger-outline" onclick="clearVaultPin()">Remove PIN</button>
                         </div>
                     </div>
                 </div>
