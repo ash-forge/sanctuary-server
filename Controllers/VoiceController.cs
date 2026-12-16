@@ -31,6 +31,10 @@ public class VoiceController : ControllerBase
             offlineOnly = diag.OfflineOnly,
             engine = diag.ActiveEngine,
             available = diag.Available,
+            isNeural = diag.IsNeural,
+            installed = diag.Installed,
+            canStart = !diag.IsNeural && diag.Installed,
+            managed = diag.Managed,
             endpoint = diag.Endpoint
         });
     }

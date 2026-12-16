@@ -42,10 +42,16 @@ public class ApiController : ControllerBase
     [HttpGet("health")]
     public async Task<IActionResult> Health()
     {
-        var llm = await _ai.GetDiagnosticsAsync();
-        var diff = await _sdGen.GetDiagnosticsAsync();
-        var voice = await _voice.GetDiagnosticsAsync();
-        var vault = await _vault.GetStatusAsync();
+        var llmTask = _ai.GetDiagnosticsAsync();
+        var diffTask = _sdGen.GetDiagnosticsAsync();
+        var voiceTask = _voice.GetDiagnosticsAsync();
+        var vaultTask = _vault.GetStatusAsync();
+        await Task.WhenAll(llmTask, diffTask, voiceTask, vaultTask);
+
+        var llm = llmTask.Result;
+        var diff = diffTask.Result;
+        var voice = voiceTask.Result;
+        var vault = vaultTask.Result;
         var hmb = _db.GetHmbStats();
 
         return Ok(new
@@ -79,7 +85,18 @@ public class ApiController : ControllerBase
                 endpoint = diff.Endpoint,
                 downloadUrl = "https://github.com/ssfdre38/haven-diffusion-cpp/releases"
             },
-            voice = new { offlineOnly = voice.OfflineOnly, engine = voice.ActiveEngine, available = voice.Available, endpoint = voice.Endpoint },
+            voice = new
+            {
+                offlineOnly = voice.OfflineOnly,
+                engine = voice.ActiveEngine,
+                available = voice.Available,
+                isNeural = voice.IsNeural,
+                installed = voice.Installed,
+                canStart = !voice.IsNeural && voice.Installed,
+                managed = voice.Managed,
+                endpoint = voice.Endpoint,
+                downloadUrl = "https://github.com/ssfdre38/haven-voice-cpp/releases"
+            },
             hmb = new
             {
                 format = hmb.Format,
@@ -101,7 +118,7 @@ public class ApiController : ControllerBase
         return Ok(new { port });
     }
 
-    // ── On-Demand Local Sovereign Engine Control (haven-cpp & haven-diffusion) ──
+    // ── On-Demand Local Sovereign Engine Control (haven-cpp, haven-diffusion, haven-voice) ──
     [HttpPost("engines/{engine}/start")]
     public async Task<IActionResult> StartLocalEngine(string engine, System.Threading.CancellationToken ct)
     {
@@ -110,11 +127,15 @@ public class ApiController : ControllerBase
         {
             "llm" or "haven-cpp" or "haven_cpp" or "haven-server" => await _ai.StartHavenCppOnDemandAsync(ct),
             "diffusion" or "haven-diffusion" or "haven_diffusion" or "haven-diff-server" => await _sd.StartHavenDiffusionOnDemandAsync(ct),
+            "voice" or "haven-voice" or "haven_voice" or "haven-voice-server" => await _voice.StartHavenVoiceOnDemandAsync(ct),
             _ => new SanctuaryEngineActionResult(false, false, false, false, false, key, "", null,
-                $"Unknown engine '{engine}'. Expected 'llm' (haven-cpp) or 'diffusion' (haven-diffusion).")
+                $"Unknown engine '{engine}'. Expected 'llm' (haven-cpp), 'diffusion' (haven-diffusion), or 'voice' (haven-voice).")
         };
 
-        var statusCode = result.Ok ? 200 : (!result.Installed && key is "llm" or "haven-cpp" or "haven_cpp" or "haven-server" or "diffusion" or "haven-diffusion" or "haven_diffusion" or "haven-diff-server" ? 404 : 400);
+        var isKnown = key is "llm" or "haven-cpp" or "haven_cpp" or "haven-server"
+            or "diffusion" or "haven-diffusion" or "haven_diffusion" or "haven-diff-server"
+            or "voice" or "haven-voice" or "haven_voice" or "haven-voice-server";
+        var statusCode = result.Ok ? 200 : (!result.Installed && isKnown ? 404 : 400);
         return StatusCode(statusCode, new
         {
             ok = result.Ok,
@@ -137,8 +158,9 @@ public class ApiController : ControllerBase
         {
             "llm" or "haven-cpp" or "haven_cpp" or "haven-server" => _ai.StopManagedHavenCpp(),
             "diffusion" or "haven-diffusion" or "haven_diffusion" or "haven-diff-server" => _sd.StopManagedHavenDiffusion(),
+            "voice" or "haven-voice" or "haven_voice" or "haven-voice-server" => _voice.StopManagedHavenVoice(),
             _ => new SanctuaryEngineActionResult(false, false, false, false, false, key, "", null,
-                $"Unknown engine '{engine}'. Expected 'llm' (haven-cpp) or 'diffusion' (haven-diffusion).")
+                $"Unknown engine '{engine}'. Expected 'llm' (haven-cpp), 'diffusion' (haven-diffusion), or 'voice' (haven-voice).")
         };
 
         return StatusCode(result.Ok ? 200 : 409, new

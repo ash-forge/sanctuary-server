@@ -15,35 +15,258 @@ using Microsoft.Extensions.Configuration;
 
 namespace SanctuaryServer.AI;
 
-public sealed record VoiceDiagnostics(bool OfflineOnly, string ActiveEngine, bool Available, string Endpoint);
+public sealed record VoiceDiagnostics(
+    bool OfflineOnly,
+    string ActiveEngine,
+    bool Available,
+    string Endpoint,
+    bool Installed = false,
+    bool Managed = false,
+    bool IsNeural = false,
+    string? BinaryPath = null);
 public sealed record SovereignVoiceInfo(string Id, string Name, string Engine);
 
 public class NeuralVoiceService
 {
     private static readonly Regex SafeCustomVoiceIdRegex = new(@"^[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}$", RegexOptions.Compiled);
 
+    private readonly IConfiguration _config;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(45) };
     private readonly HttpClient _probeHttp = new() { Timeout = TimeSpan.FromSeconds(2) };
+    private readonly SemaphoreSlim _voiceLaunchGate = new(1, 1);
+    private Process? _onDemandVoiceProcess;
+
     private readonly string _uploadsDir;
+    private readonly int _havenVoicePort;
+    private readonly string _havenVoiceUrl;
+    private readonly string? _havenVoiceApiKey;
     private readonly string _vocalForgeUrl;
     private readonly string? _vocalForgeApiKey;
     private readonly string _havenServerUrl;
     private readonly string? _havenApiKey;
     private readonly string _localTtsUrl;
 
+    public bool IsManagedVoiceRunning => IsProcessAlive(_onDemandVoiceProcess);
+
+    private static bool IsProcessAlive(Process? p)
+    {
+        if (p == null) return false;
+        try { return !p.HasExited; } catch { return false; }
+    }
+
     public NeuralVoiceService(IConfiguration config, IWebHostEnvironment env)
     {
+        _config = config;
         var rootDir = !string.IsNullOrEmpty(env.WebRootPath)
             ? env.WebRootPath
             : Path.Combine(env.ContentRootPath, "wwwroot");
         _uploadsDir = Path.Combine(rootDir, "uploads");
         Directory.CreateDirectory(_uploadsDir);
 
+        _havenVoicePort = config.GetValue<int>("Sanctuary:HavenVoicePort", 11440);
+        _havenVoiceUrl = (config.GetValue<string>("Sanctuary:HavenVoiceUrl") ?? $"http://127.0.0.1:{_havenVoicePort}").TrimEnd('/');
+        _havenVoiceApiKey = config.GetValue<string>("Sanctuary:HavenVoiceApiKey");
         _vocalForgeUrl = (config.GetValue<string>("Sanctuary:VocalForgeUrl") ?? "http://127.0.0.1:18940").TrimEnd('/');
         _vocalForgeApiKey = config.GetValue<string>("Sanctuary:VocalForgeApiKey");
         _havenServerUrl = (config.GetValue<string>("Sanctuary:HavenServerUrl") ?? "http://127.0.0.1:18799").TrimEnd('/');
         _havenApiKey = config.GetValue<string>("Sanctuary:HavenApiKey");
         _localTtsUrl = (config.GetValue<string>("Sanctuary:LocalTtsUrl") ?? "http://127.0.0.1:8880").TrimEnd('/');
+    }
+
+    public string? FindHavenVoiceBinary()
+    {
+        var configured = _config.GetValue<string>("Sanctuary:VoiceBinaryPath");
+        if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured))
+            return configured;
+
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var binNames = OperatingSystem.IsWindows()
+            ? new[] { "haven-voice-server.exe", "haven-voice.exe" }
+            : new[] { "haven-voice-server", "haven-voice" };
+
+        var searchDirs = new[]
+        {
+            Path.Combine(userProfile, "HavenSuite", "bin"),
+            Path.Combine(localAppData, "Programs", "Haven Suite", "bin"),
+            Path.Combine(localAppData, "Programs", "Haven Voice"),
+            Path.Combine(userProfile, "source", "haven-voice-cpp", "build", "Release"),
+            Path.Combine(userProfile, "source", "haven-voice-cpp", "build"),
+            Path.Combine(userProfile, "source", "haven-voice-cpp"),
+            AppDomain.CurrentDomain.BaseDirectory,
+            Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin")
+        };
+
+        foreach (var dir in searchDirs)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+            foreach (var name in binNames)
+            {
+                var cand = Path.Combine(dir, name);
+                if (File.Exists(cand)) return cand;
+            }
+        }
+
+        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                foreach (var name in binNames)
+                {
+                    var cand = Path.Combine(dir.Trim(), name);
+                    if (File.Exists(cand)) return cand;
+                }
+            }
+            catch { }
+        }
+
+        return null;
+    }
+
+    public async Task<bool> IsHavenVoiceHealthyAsync(CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(_havenVoiceUrl)) return false;
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(650);
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{_havenVoiceUrl}/health");
+            if (!string.IsNullOrWhiteSpace(_havenVoiceApiKey))
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _havenVoiceApiKey);
+            using var resp = await _probeHttp.SendAsync(req, cts.Token);
+            if (!resp.IsSuccessStatusCode) return false;
+            var body = await resp.Content.ReadAsStringAsync(cts.Token);
+            return body.Contains("\"ok\":true", StringComparison.OrdinalIgnoreCase)
+                || body.Contains("\"model_loaded\":true", StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    public async Task<SanctuaryEngineActionResult> StartHavenVoiceOnDemandAsync(CancellationToken ct = default)
+    {
+        await _voiceLaunchGate.WaitAsync(ct);
+        try
+        {
+            var binPath = FindHavenVoiceBinary();
+            if (await IsHavenVoiceHealthyAsync(ct))
+            {
+                return new SanctuaryEngineActionResult(
+                    true, true, binPath != null, true, IsManagedVoiceRunning,
+                    "haven-voice", _havenVoiceUrl, binPath,
+                    $"Neural voice engine 'haven-voice' is already online at {_havenVoiceUrl}.");
+            }
+
+            if (string.IsNullOrEmpty(binPath))
+            {
+                return new SanctuaryEngineActionResult(
+                    false, false, false, false, false,
+                    "haven-voice", _havenVoiceUrl, null,
+                    "haven-voice-server binary was not found in HavenSuite/bin, PATH, or build folders.");
+            }
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = binPath,
+                WorkingDirectory = Path.GetDirectoryName(binPath) ?? AppDomain.CurrentDomain.BaseDirectory,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = false,
+                RedirectStandardError = false
+            };
+            psi.ArgumentList.Add("--host");
+            psi.ArgumentList.Add("127.0.0.1");
+            psi.ArgumentList.Add("--port");
+            psi.ArgumentList.Add(_havenVoicePort.ToString());
+
+            if (!OperatingSystem.IsWindows())
+            {
+                var workDir = psi.WorkingDirectory;
+                var existingLd = Environment.GetEnvironmentVariable("LD_LIBRARY_PATH");
+                psi.Environment["LD_LIBRARY_PATH"] = string.IsNullOrEmpty(existingLd)
+                    ? workDir
+                    : $"{workDir}{Path.PathSeparator}{existingLd}";
+            }
+
+            Process? proc;
+            try
+            {
+                proc = Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                return new SanctuaryEngineActionResult(
+                    false, false, true, false, false,
+                    "haven-voice", _havenVoiceUrl, binPath,
+                    $"Failed to spawn haven-voice-server: {ex.Message}");
+            }
+
+            if (proc == null)
+            {
+                return new SanctuaryEngineActionResult(
+                    false, false, true, false, false,
+                    "haven-voice", _havenVoiceUrl, binPath,
+                    "Process.Start returned null for haven-voice-server.");
+            }
+
+            _onDemandVoiceProcess = proc;
+            Console.WriteLine($"[neural-voice] On-demand launch of haven-voice-server (PID {proc.Id}) on {_havenVoiceUrl}");
+
+            for (int i = 0; i < 30; i++)
+            {
+                if (proc.HasExited)
+                {
+                    var code = proc.ExitCode;
+                    _onDemandVoiceProcess = null;
+                    return new SanctuaryEngineActionResult(
+                        false, false, true, false, false,
+                        "haven-voice", _havenVoiceUrl, binPath,
+                        $"haven-voice-server exited immediately with code {code}.");
+                }
+                if (await IsHavenVoiceHealthyAsync(ct))
+                {
+                    return new SanctuaryEngineActionResult(
+                        true, true, true, false, true,
+                        "haven-voice", _havenVoiceUrl, binPath,
+                        $"Started bare-metal haven-voice neural speech engine on {_havenVoiceUrl}.");
+                }
+                await Task.Delay(350, ct);
+            }
+
+            return new SanctuaryEngineActionResult(
+                true, false, true, false, true,
+                "haven-voice", _havenVoiceUrl, binPath,
+                $"Launched haven-voice-server (PID {proc.Id}) — still loading Kokoro-82M weights on {_havenVoiceUrl}. Refresh in a moment.");
+        }
+        finally
+        {
+            _voiceLaunchGate.Release();
+        }
+    }
+
+    public SanctuaryEngineActionResult StopManagedHavenVoice()
+    {
+        var binPath = FindHavenVoiceBinary();
+        if (!IsManagedVoiceRunning)
+        {
+            return new SanctuaryEngineActionResult(
+                false, false, binPath != null, false, false,
+                "haven-voice", _havenVoiceUrl, binPath,
+                "haven-voice-server is not managed by this Sanctuary instance (externally running or already stopped).");
+        }
+
+        var cur = _onDemandVoiceProcess;
+        _onDemandVoiceProcess = null;
+        if (cur != null)
+        {
+            try { if (!cur.HasExited) cur.Kill(entireProcessTree: true); } catch { }
+            try { cur.Dispose(); } catch { }
+        }
+
+        return new SanctuaryEngineActionResult(
+            true, false, binPath != null, false, false,
+            "haven-voice", _havenVoiceUrl, binPath,
+            "Stopped Sanctuary-managed haven-voice-server runtime.");
     }
 
     /// <summary>
@@ -93,19 +316,33 @@ public class NeuralVoiceService
 
     public async Task<VoiceDiagnostics> GetDiagnosticsAsync(CancellationToken ct = default)
     {
-        if (await ProbeUrlAsync($"{_vocalForgeUrl}/api/health", _vocalForgeApiKey, ct))
-            return new VoiceDiagnostics(true, "vocal-forge", true, _vocalForgeUrl);
+        var binPath = FindHavenVoiceBinary();
+        var installed = binPath != null;
+        var managed = IsManagedVoiceRunning;
 
-        if (await ProbeUrlAsync($"{_havenServerUrl}/api/voice/status", _havenApiKey, ct))
-            return new VoiceDiagnostics(true, "haven-voice", true, _havenServerUrl);
+        // Fast-path: probe Priority 1 (haven-voice :11440) first; if offline, probe fallbacks in parallel so /api/health never stalls.
+        if (await IsHavenVoiceHealthyAsync(ct))
+            return new VoiceDiagnostics(true, "haven-voice", true, _havenVoiceUrl, installed, managed, IsNeural: true, BinaryPath: binPath);
 
-        if (await ProbeUrlAsync($"{_localTtsUrl}/health", null, ct) || await ProbeUrlAsync($"{_localTtsUrl}/v1/audio/voices", null, ct))
-            return new VoiceDiagnostics(true, "local-openai-tts", true, _localTtsUrl);
+        var vfTask = ProbeUrlAsync($"{_vocalForgeUrl}/api/health", _vocalForgeApiKey, ct);
+        var havenTask = ProbeUrlAsync($"{_havenServerUrl}/api/voice/status", _havenApiKey, ct);
+        var localHealthTask = ProbeUrlAsync($"{_localTtsUrl}/health", null, ct);
+        var localVoicesTask = ProbeUrlAsync($"{_localTtsUrl}/v1/audio/voices", null, ct);
+        await Task.WhenAll(vfTask, havenTask, localHealthTask, localVoicesTask);
+
+        if (vfTask.Result)
+            return new VoiceDiagnostics(true, "vocal-forge", true, _vocalForgeUrl, installed, managed, IsNeural: true, BinaryPath: binPath);
+
+        if (havenTask.Result)
+            return new VoiceDiagnostics(true, "haven-server-voice", true, _havenServerUrl, installed, managed, IsNeural: true, BinaryPath: binPath);
+
+        if (localHealthTask.Result || localVoicesTask.Result)
+            return new VoiceDiagnostics(true, "local-openai-tts", true, _localTtsUrl, installed, managed, IsNeural: true, BinaryPath: binPath);
 
         if (OperatingSystem.IsWindows())
-            return new VoiceDiagnostics(true, "local-windows-sapi", true, "on-device");
+            return new VoiceDiagnostics(true, "local-windows-sapi", true, "on-device", installed, managed, IsNeural: false, BinaryPath: binPath);
 
-        return new VoiceDiagnostics(true, "browser-offline-fallback", false, "none");
+        return new VoiceDiagnostics(true, "browser-offline-fallback", false, "none", installed, managed, IsNeural: false, BinaryPath: binPath);
     }
 
     public async Task<List<SovereignVoiceInfo>> ListAvailableVoicesAsync(CancellationToken ct = default)
@@ -113,14 +350,18 @@ public class NeuralVoiceService
         var voices = new List<SovereignVoiceInfo>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // 1. Live custom & studio voices from Vocal Forge (:18940)
-        await TryAppendVoicesFromEndpointAsync($"{_vocalForgeUrl}/v1/audio/voices", _vocalForgeApiKey, "vocal-forge", voices, seen, ct);
+        // 1. Bare-metal ISO C++20 haven-voice (:11440) — Kokoro-82M + Vocal Forge custom presets
+        await TryAppendVoicesFromEndpointAsync($"{_havenVoiceUrl}/v1/audio/voices", _havenVoiceApiKey, "haven-voice", voices, seen, ct);
 
-        // 2. Live voices from custom local OpenAI TTS (:8880)
+        // 2. Live custom & studio voices from Vocal Forge (:18940) if haven-voice is offline
+        if (voices.Count == 0)
+            await TryAppendVoicesFromEndpointAsync($"{_vocalForgeUrl}/v1/audio/voices", _vocalForgeApiKey, "vocal-forge", voices, seen, ct);
+
+        // 3. Live voices from custom local OpenAI TTS (:8880)
         if (voices.Count == 0)
             await TryAppendVoicesFromEndpointAsync($"{_localTtsUrl}/v1/audio/voices", null, "local-openai-tts", voices, seen, ct);
 
-        // 3. Built-in default studio roster so UI always has clean offline selections
+        // 4. Built-in default studio roster so UI always has clean offline selections
         var defaults = new (string Id, string Name)[]
         {
             ("af_heart", "Heart (Warm Expressive)"),
@@ -151,19 +392,23 @@ public class NeuralVoiceService
 
         var selectedVoice = MapCompanionVoice(voiceId, cardId);
 
-        // 1. Priority 1: Native Ash Forge Vocal Forge (:18940) — zero Python, supports custom forged voices + studio neural pack
+        // 1. Priority 1: Bare-metal ISO C++20 haven-voice (:11440) — Kokoro-82M 24 kHz neural speech + Vocal Forge blends
+        var hvUrl = await TryOpenAiTtsEndpointAsync(_havenVoiceUrl, _havenVoiceApiKey, "kokoro-82m", cleaned, selectedVoice, ct);
+        if (hvUrl != null) return hvUrl;
+
+        // 2. Priority 2: Native Ash Forge Vocal Forge (:18940)
         var vfUrl = await TryOpenAiTtsEndpointAsync(_vocalForgeUrl, _vocalForgeApiKey, "vocal-forge", cleaned, selectedVoice, ct);
         if (vfUrl != null) return vfUrl;
 
-        // 2. Priority 2: Haven Server CS offline voice bridge (:18799)
+        // 3. Priority 3: Haven Server CS offline voice bridge (:18799)
         var havenUrl = await TryHavenVoiceTtsAsync(cleaned, selectedVoice, ct);
         if (havenUrl != null) return havenUrl;
 
-        // 3. Priority 3: Local OpenAI-compatible HTTP TTS (:8880)
+        // 4. Priority 4: Local OpenAI-compatible HTTP TTS (:8880)
         var localHttpUrl = await TryOpenAiTtsEndpointAsync(_localTtsUrl, null, "kokoro", cleaned, selectedVoice, ct);
         if (localHttpUrl != null) return localHttpUrl;
 
-        // 4. Priority 4: Local offline Windows SAPI fallback (100% on-device, zero Python)
+        // 5. Priority 5: Local offline Windows SAPI fallback (100% on-device, zero Python)
         if (OperatingSystem.IsWindows())
             return await TryLocalWindowsSapiAsync(cleaned, ct);
 
@@ -186,7 +431,7 @@ public class NeuralVoiceService
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(1000);
+            cts.CancelAfter(650);
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             if (!string.IsNullOrWhiteSpace(bearerKey))
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerKey);
@@ -218,10 +463,10 @@ public class NeuralVoiceService
             JsonElement arr;
             if (doc.RootElement.ValueKind == JsonValueKind.Array)
                 arr = doc.RootElement;
-            else if (doc.RootElement.TryGetProperty("voices", out var vProp) && vProp.ValueKind == JsonValueKind.Array)
-                arr = vProp;
             else if (doc.RootElement.TryGetProperty("data", out var dProp) && dProp.ValueKind == JsonValueKind.Array)
                 arr = dProp;
+            else if (doc.RootElement.TryGetProperty("voices", out var vProp) && vProp.ValueKind == JsonValueKind.Array)
+                arr = vProp;
             else
                 return;
 
@@ -229,6 +474,7 @@ public class NeuralVoiceService
             {
                 string? id = null;
                 string? name = null;
+                string? itemEngine = null;
                 if (item.ValueKind == JsonValueKind.String)
                 {
                     id = item.GetString();
@@ -239,10 +485,11 @@ public class NeuralVoiceService
                     if (item.TryGetProperty("id", out var idP) && idP.ValueKind == JsonValueKind.String) id = idP.GetString();
                     else if (item.TryGetProperty("name", out var nP) && nP.ValueKind == JsonValueKind.String) id = nP.GetString();
                     if (item.TryGetProperty("name", out var nmP) && nmP.ValueKind == JsonValueKind.String) name = nmP.GetString();
+                    if (item.TryGetProperty("engine", out var engP) && engP.ValueKind == JsonValueKind.String) itemEngine = engP.GetString();
                 }
 
                 if (!string.IsNullOrWhiteSpace(id) && seen.Add(id))
-                    output.Add(new SovereignVoiceInfo(id, string.IsNullOrWhiteSpace(name) ? id : name, engineTag));
+                    output.Add(new SovereignVoiceInfo(id, string.IsNullOrWhiteSpace(name) ? id : name, string.IsNullOrWhiteSpace(itemEngine) ? engineTag : itemEngine));
             }
         }
         catch { }

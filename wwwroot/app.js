@@ -2315,6 +2315,10 @@ async function checkHealth() {
             const diffInstalled = !!data.diffusion?.installed;
             const diffManaged = !!data.diffusion?.managed;
             const voiceOk = !!data.voice?.available;
+            const voiceNeural = !!data.voice?.isNeural;
+            const voiceCanStart = !!data.voice?.canStart;
+            const voiceInstalled = !!data.voice?.installed;
+            const voiceManaged = !!data.voice?.managed;
 
             const llmActionHtml = llmOk
                 ? (llmManaged ? `<div style="margin-top:8px;"><button class="btn btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="controlSanctuaryEngine('llm','stop',this,'haven.cpp')">⏹ Stop haven.cpp</button></div>` : '')
@@ -2327,6 +2331,12 @@ async function checkHealth() {
                 : diffCanStart
                     ? `<div style="margin-top:8px;"><button class="btn btn-primary" style="padding:5px 12px;font-size:12px;" onclick="controlSanctuaryEngine('diffusion','start',this,'haven-diffusion')">▶ Start haven-diffusion</button></div>`
                     : `<div style="margin-top:8px;"><a class="btn btn-outline" style="padding:4px 10px;font-size:11.5px;text-decoration:none;" href="${escapeHtml(data.diffusion?.downloadUrl || 'https://github.com/ssfdre38/haven-diffusion-cpp/releases')}" target="_blank" rel="noopener noreferrer">⬇ Get haven-diffusion ↗</a></div>`;
+
+            const voiceActionHtml = voiceNeural
+                ? (voiceManaged ? `<div style="margin-top:8px;"><button class="btn btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="controlSanctuaryEngine('voice','stop',this,'haven-voice')">⏹ Stop haven-voice</button></div>` : '')
+                : voiceCanStart
+                    ? `<div style="margin-top:8px;"><button class="btn btn-primary" style="padding:5px 12px;font-size:12px;" onclick="controlSanctuaryEngine('voice','start',this,'haven-voice')">▶ Start haven-voice</button></div>`
+                    : `<div style="margin-top:8px;"><a class="btn btn-outline" style="padding:4px 10px;font-size:11.5px;text-decoration:none;" href="${escapeHtml(data.voice?.downloadUrl || 'https://github.com/ssfdre38/haven-voice-cpp/releases')}" target="_blank" rel="noopener noreferrer">⬇ Get haven-voice ↗</a></div>`;
 
             box.innerHTML = `
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
@@ -2350,9 +2360,10 @@ async function checkHealth() {
                         ${diffActionHtml}
                     </div>
                     <div class="status-tile">
-                        <div class="status-tile-label">Offline Voice TTS</div>
-                        <div class="status-tile-val" style="color:${voiceOk ? '#34d399' : '#94a3b8'};">🔇 Zero-Cloud · ${escapeHtml(data.voice?.engine || 'offline')}</div>
-                        <div class="status-tile-sub">100% local synthesis — no cloud API calls</div>
+                        <div class="status-tile-label">Neural Voice TTS</div>
+                        <div class="status-tile-val" style="color:${voiceNeural ? '#34d399' : (voiceInstalled ? '#fbbf24' : '#94a3b8')};">${voiceNeural ? '🟢 ' + escapeHtml(data.voice.engine) + ' (24 kHz Neural)' : (voiceInstalled ? '🟡 Fallback · ' + escapeHtml(data.voice?.engine || 'offline') : (voiceOk ? '⚪ Fallback · ' + escapeHtml(data.voice?.engine || 'offline') : '⚪ Not Installed'))}</div>
+                        <div class="status-tile-sub">${escapeHtml(voiceNeural ? (data.voice?.endpoint || 'haven-voice :11440') : (voiceInstalled ? 'haven-voice binary ready — click Start for 24 kHz neural speech' : '100% local synthesis — no cloud API calls'))}</div>
+                        ${voiceActionHtml}
                     </div>
                     <div class="status-tile">
                         <div class="status-tile-label">64-Bit HMB Storage</div>
@@ -2389,7 +2400,7 @@ async function checkHealth() {
             hmbSub.textContent = `HMB64 · ${data.hmb.totalRecords} rec · ${(data.hmb.binaryBytes / 1024).toFixed(1)} KB`;
         }
 
-        // Quick-start buttons in the left roster sidebar when haven-cpp or haven-diffusion is installed & offline
+        // Quick-start buttons in the left roster sidebar when haven-cpp, haven-diffusion, or haven-voice is installed & offline
         const quickBox = document.getElementById('rosterEngineQuickActions');
         if (quickBox) {
             const btns = [];
@@ -2398,6 +2409,9 @@ async function checkHealth() {
             }
             if (!data.diffusion?.available && data.diffusion?.canStart) {
                 btns.push(`<button class="btn btn-outline" style="width:100%;padding:6px 10px;font-size:11.5px;border-color:rgba(167,139,250,0.45);" onclick="controlSanctuaryEngine('diffusion','start',this,'haven-diffusion')">▶ Start haven-diffusion</button>`);
+            }
+            if (!data.voice?.isNeural && data.voice?.canStart) {
+                btns.push(`<button class="btn btn-outline" style="width:100%;padding:6px 10px;font-size:11.5px;border-color:rgba(52,211,153,0.45);" onclick="controlSanctuaryEngine('voice','start',this,'haven-voice')">▶ Start haven-voice</button>`);
             }
             quickBox.style.display = btns.length ? 'flex' : 'none';
             quickBox.innerHTML = btns.join('');
@@ -2443,6 +2457,7 @@ async function controlSanctuaryEngine(engineKey, action, btn, label) {
         await checkHealth();
         if (engineKey === 'llm' && typeof loadLocalLlmModels === 'function') await loadLocalLlmModels();
         if (engineKey === 'diffusion' && typeof loadInstalledLoras === 'function') await loadInstalledLoras();
+        if (engineKey === 'voice' && typeof loadSovereignVoices === 'function') await loadSovereignVoices();
     } catch (err) {
         if (typeof showToast === 'function') showToast(`Could not ${action} ${label}: ${err.message}`, 'error');
         if (btn) {
