@@ -7,9 +7,10 @@ namespace SanctuaryServer.AI;
 
 /// <summary>
 /// Tracks live clothing/attire state changes from both explicit [SCENE: ...] / [OUTFIT: ...] tags
-/// and natural-language roleplay prose, strips conflicting baked-in clothing clauses from character
-/// VisualAnchors, and generates Diffusion-accurate positive & negative prompts so image renders
-/// always match what the companion is currently wearing (or not wearing) in chat.
+/// and natural-language roleplay prose (including literary phrasing and mutual user-initiated undressing),
+/// normalizes negated tags like "tank top discarded / shorts", strips conflicting baked-in clothing
+/// clauses from VisualAnchors and stale [SELFIE:] tags, and front-loads weighted Diffusion tokens
+/// well within SD 1.5 / SDXL CLIP token limits.
 /// </summary>
 public static class ClothingStateEngine
 {
@@ -19,7 +20,7 @@ public static class ClothingStateEngine
 
     private static readonly Regex FullNudeRegex = new(
         @"\b(?:strips?\s+(?:completely\s+|fully\s+|down\s+)?(?:naked|nude|bare)|stripped\s+(?:completely\s+|fully\s+)?(?:naked|nude|bare)|" +
-        @"(?:completely|fully|totally|entirely|buck)\s+(?:naked|nude|unclothed)|" +
+        @"(?:completely|fully|totally|entirely|buck)\s+(?:naked|nude|unclothed|exposed)|" +
         @"(?:takes?|took|pulls?|pulled|slides?|slid|slips?|slipped|sheds?|shed|peels?|peeled|removes?|removed|drops?|dropped)\s+(?:off\s+|out\s+of\s+)?(?:all\s+(?:of\s+)?)?(?:my|her|his|their|the)\s+(?:clothes|clothing|outfit|garments|everything)|" +
         @"(?:takes?|took|strips?|stripped)\s+everything\s+off|" +
         @"undress(?:es|ed|ing)?\s+(?:completely|fully|down\s+to\s+nothing)|" +
@@ -27,7 +28,27 @@ public static class ClothingStateEngine
         @"(?:stand(?:s|ing)?|sit(?:s|ting)?|ly(?:ing)?|lay(?:s|ing)?|step(?:s|ping)?)\s+(?:there\s+|here\s+|before\s+you\s+)?(?:completely\s+|fully\s+)?(?:naked|nude|unclothed)|" +
         @"(?:drops?|lets?\s+fall|unwraps?)\s+(?:my|her|his|the)\s+towel\b[^\.\n]{0,40}\b(?:naked|nude|bare|unclothed)|" +
         @"in\s+(?:my|her|his)\s+birthday\s+suit|" +
+        @"(?:own|her|my)\s+exposed\s+(?:state|body|skin)|" +
+        @"(?:only|nothing\s+but)\s+(?:bare\s+)?skin\s+(?:remained|remains|left|showing)|" +
+        @"(?:her|my)\s+(?:naked|nude|unclothed|bare)\s+body|" +
+        @"no\s+clothes\s+(?:left|remaining|on)|" +
         @"totally\s+unclothed|\bfully\s+bare\b|\bbare\s+and\s+naked\b)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex UserRequestNudeRegex = new(
+        @"\b(?:let'?s\s+get\s+naked|get\s+naked|get\s+nude|strip\s+(?:naked|nude|everything|for\s+me)|take\s+(?:all\s+(?:of\s+)?)?(?:your|ur)\s+clothes\s+off|take\s+everything\s+off|be\s+naked\s+with\s+me|undress\s+(?:completely|fully|for\s+me))\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex UserRequestToplessRegex = new(
+        @"\b(?:take\s+off\s+(?:your|ur)\s+(?:[\w\-]+\s+){0,2}(?:shirt|top|tank\s+top|hoodie|sweater|blouse|bra|bralette)|go\s+topless|lose\s+(?:the|your)\s+(?:shirt|top|bra))\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex UserRequestBottomlessRegex = new(
+        @"\b(?:take\s+off\s+(?:your|ur)\s+(?:[\w\-]+\s+){0,2}(?:pants|jeans|shorts|skirt|panties|underwear)|lose\s+(?:the|your)\s+(?:pants|shorts|skirt|panties))\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex RefusalRegex = new(
+        @"\b(?:not\s+yet|too\s+soon|keep\s+(?:my|her)\s+clothes\s+on|won'?t\s+(?:strip|undress|take)|don'?t\s+want\s+to\s+undress|refus(?:es?|ed|ing)|stay(?:s|ing)?\s+dressed|not\s+taking\s+(?:anything|it|that)\s+off)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex TowelRegex = new(
@@ -76,13 +97,13 @@ public static class ClothingStateEngine
         "teddy", "babydoll", "chemise", "negligee", "slip", "towel", "tank top",
         "crop top", "tube top", "halter top", "cardigan", "flannel", "apron",
         "maid", "shrine", "costume", "attire", "garment", "garments", "clothes",
-        "clothing", "overalls", "sarong", "sari", "kimono", "corset", "fishnet",
-        "lace", "silk", "velvet", "denim", "mesh", "latex", "sheer", "nude", "naked",
+        "clothing", "overalls", "sarong", "sari", "fishnet", "lace", "silk",
+        "velvet", "denim", "mesh", "latex", "sheer", "nude", "naked",
         "topless", "bottomless", "pantless", "unclothed"
     };
 
     private static readonly Regex NonClothingPutOnBlockRegex = new(
-        @"^(?:a\s+)?(?:smile|grin|smirk|frown|blush|show|brave\s+face|act|facade|front|music|song|record|kettle|coffee|tea|water|movie|film|lights?|bed|room|shadows?|hallway|kitchen|bath|shower|pool|water|seat|chair|couch|sofa)\b",
+        @"^(?:a\s+)?(?:smile|grin|smirk|frown|blush|show|brave\s+face|act|facade|front|music|song|record|kettle|coffee|tea|water|movie|film|lights?|bed|room|shadows?|hallway|kitchen|bath|shower|pool|seat|chair|couch|sofa)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex ClauseEndTrimRegex = new(
@@ -91,6 +112,18 @@ public static class ClothingStateEngine
 
     private static readonly Regex VisualAnchorGarmentRegex = new(
         @"\b(?:wearing|dressed\s+in|outfit|outfits|costume|uniform|attire|clothes|clothing|garment|dress|gown|sundress|nightgown|shirt|t-shirt|tee|blouse|sweater|hoodie|jacket|coat|cloak|cape|robe|bathrobe|tunic|vest|corset|bodysuit|catsuit|jumpsuit|romper|kimono|yukata|cheongsam|qipao|suit|armor|armour|chainmail|pants|jeans|trousers|shorts|skirt|miniskirt|leggings|sweatpants|joggers|tights|stockings|thigh-highs|pajamas|pyjamas|sleepwear|loungewear|bikini|swimsuit|monokini|lingerie|bra|bralette|panties|underwear|thong|boxers|briefs|teddy|babydoll|chemise|negligee|towel|tank\s+top|crop\s+top|tube\s+top|halter\s+top|cardigan|flannel|apron|maid\s+outfit|shrine\s+maiden|leather\s+outfit|school\s+uniform|futuristic\s+bodysuit|gothic\s+victorian)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex NegatedItemClauseRegex = new(
+        @"\b(?:discarded|removed|off|shed|gone|missing|absent|without|no\s+|stripped|tossed|on\s+the\s+floor|dropped)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex TopItemWordRegex = new(
+        @"\b(?:tank\s+top|crop\s+top|tube\s+top|halter\s+top|t-shirt|shirt|tee|hoodie|sweater|blouse|bra|bralette|top|corset|jacket|vest|tunic)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex BottomItemWordRegex = new(
+        @"\b(?:shorts|pants|jeans|trousers|skirt|miniskirt|leggings|sweatpants|panties|underwear|thong|briefs|bottoms?)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>
@@ -115,16 +148,94 @@ public static class ClothingStateEngine
     }
 
     /// <summary>
+    /// Normalizes a raw [SCENE: ... | outfit | ...] or [OUTFIT: ...] value into clean Diffusion-safe attire
+    /// so negated English phrases like "tank top discarded / shorts (partial)" NEVER leak "tank top" into
+    /// Stable Diffusion's positive prompt!
+    /// </summary>
+    public static string? NormalizeSceneOutfitTag(string? rawOutfit, string? currentOutfit = null)
+    {
+        if (string.IsNullOrWhiteSpace(rawOutfit)) return null;
+        var raw = rawOutfit.Trim();
+
+        // Check for pure nude/nothing states first (before stripping parentheticals)
+        if (Regex.IsMatch(raw, @"^(?:none|nothing|nude|naked|unclothed|completely\s+nude|fully\s+nude|completely\s+naked|fully\s+naked|bare|bare\s+skin|exposed|all\s+clothes\s+(?:off|removed|discarded)|no\s+clothes)$", RegexOptions.IgnoreCase))
+            return "completely nude, bare skin, unclothed";
+
+        // Detect "about to shed / taking off" parenthetical cues that indicate stripping or partial undress
+        var stripped = Regex.Replace(raw, @"\([^)]*\)", " ").Trim();
+        stripped = Regex.Replace(stripped, @"\s+", " ").Trim(' ', ',', '/', '|', '-');
+        if (string.IsNullOrWhiteSpace(stripped)) return null;
+
+        if (IsNudeState(stripped))
+            return "completely nude, bare skin, unclothed";
+
+        // Split on '/', ',', ';' to inspect each clause for negated/discarded garments
+        var clauses = stripped.Split(new[] { '/', ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(c => c.Trim())
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .ToList();
+
+        bool topDiscarded = false;
+        bool bottomDiscarded = false;
+        bool allDiscarded = false;
+        var keptClauses = new List<string>();
+
+        foreach (var c in clauses)
+        {
+            if (NegatedItemClauseRegex.IsMatch(c))
+            {
+                bool mentionsTop = TopItemWordRegex.IsMatch(c);
+                bool mentionsBottom = BottomItemWordRegex.IsMatch(c);
+                if (Regex.IsMatch(c, @"\b(?:clothes|clothing|outfit|everything|all|dress|gown|bodysuit)\b", RegexOptions.IgnoreCase))
+                    allDiscarded = true;
+                if (mentionsTop) topDiscarded = true;
+                if (mentionsBottom) bottomDiscarded = true;
+                // NEVER keep a clause containing "discarded / removed / off / no shirt" in the positive prompt!
+                continue;
+            }
+            keptClauses.Add(c);
+        }
+
+        if (allDiscarded || (topDiscarded && bottomDiscarded && keptClauses.Count == 0))
+            return "completely nude, bare skin, unclothed";
+
+        if (topDiscarded)
+        {
+            var bottomPart = keptClauses.Count > 0 ? string.Join(", ", keptClauses) : "";
+            if (string.IsNullOrWhiteSpace(bottomPart) && IsBottomlessState(currentOutfit))
+                return "completely nude, bare skin, unclothed";
+            return string.IsNullOrWhiteSpace(bottomPart)
+                ? "topless, bare breasts"
+                : $"topless, bare breasts, wearing {bottomPart}";
+        }
+
+        if (bottomDiscarded)
+        {
+            var topPart = keptClauses.Count > 0 ? string.Join(", ", keptClauses) : "";
+            if (string.IsNullOrWhiteSpace(topPart) && IsToplessState(currentOutfit))
+                return "completely nude, bare skin, unclothed";
+            return string.IsNullOrWhiteSpace(topPart)
+                ? "bottomless, pantless, bare legs"
+                : $"wearing only {topPart}, pantless, bare legs";
+        }
+
+        var joined = string.Join(", ", keptClauses).Trim();
+        return string.IsNullOrWhiteSpace(joined) ? null : (joined.Length > 140 ? joined[..140] : joined);
+    }
+
+    /// <summary>
     /// Detects whether the companion changed their clothing state in natural prose during this turn
     /// (putting on a new outfit, wrapping in a towel, stripping down to lingerie, going topless/bottomless,
-    /// or undressing completely nude). Returns the updated attire string, or null if unchanged.
+    /// literary undress like "only skin remained, mirroring her own exposed state", or complying with an
+    /// explicit user undress cue). Returns the updated attire string, or null if unchanged.
     /// </summary>
-    public static string? DetectClothingChangeFromProse(string assistantReply, string? currentOutfit = null)
+    public static string? DetectClothingChangeFromProse(
+        string assistantReply,
+        string? currentOutfit = null,
+        string? userMessage = null)
     {
         if (string.IsNullOrWhiteSpace(assistantReply)) return null;
 
-        // Evaluate all detected clothing state transitions in chronological order so the FINAL state wins
-        // (e.g. "I took off my heavy armor and slipped into a soft black silk nightgown" -> black silk nightgown).
         var events = new List<(int Index, string Kind, string Value)>();
 
         foreach (Match m in FullNudeRegex.Matches(assistantReply))
@@ -167,6 +278,17 @@ public static class ClothingStateEngine
             var candidate = CleanCapturedGarment(m.Groups[1].Value);
             if (!string.IsNullOrWhiteSpace(candidate) && LooksLikeClothingPhrase(candidate))
                 events.Add((m.Index, "put_on", candidate));
+        }
+
+        // If user explicitly initiated mutual/companion undressing AND companion did not refuse, apply it cleanly
+        if (events.Count == 0 && !string.IsNullOrWhiteSpace(userMessage) && !RefusalRegex.IsMatch(assistantReply))
+        {
+            if (UserRequestNudeRegex.IsMatch(userMessage))
+                events.Add((0, "nude", "completely nude, bare skin, unclothed"));
+            else if (UserRequestToplessRegex.IsMatch(userMessage))
+                events.Add((0, "topless", "topless"));
+            else if (UserRequestBottomlessRegex.IsMatch(userMessage))
+                events.Add((0, "bottomless", "bottomless"));
         }
 
         if (events.Count == 0) return null;
@@ -221,8 +343,6 @@ public static class ClothingStateEngine
                 case "remove_top":
                     if (IsBottomlessState(state) || IsNudeState(state))
                         state = "completely nude, bare skin, unclothed";
-                    else if (state.Contains("bra", StringComparison.OrdinalIgnoreCase) && !state.Contains("no bra", StringComparison.OrdinalIgnoreCase))
-                        state = MergeToplessWithExistingBottom(state);
                     else
                         state = MergeToplessWithExistingBottom(state);
                     changed = true;
@@ -253,7 +373,6 @@ public static class ClothingStateEngine
 
     /// <summary>
     /// Removes conflicting garment/outfit tokens baked into a character card's VisualAnchor
-    /// (e.g., "shrine maiden outfit", "black velvet corset", "purple lingerie", "leather outfit")
     /// while preserving 100% of identity, species, hair, eyes, skin, wings/horns/ears, and expression traits.
     /// </summary>
     public static string StripClothingFromVisualAnchor(string visualAnchor, string? activeOutfitOrScene)
@@ -275,18 +394,90 @@ public static class ClothingStateEngine
             kept.Add(seg);
         }
 
-        // Safety fallback: never return an empty anchor
         return kept.Count > 0 ? string.Join(", ", kept) : visualAnchor.Trim();
     }
 
     /// <summary>
-    /// Formats an outfit or undressed state cleanly for Stable Diffusion / haven-diff-server
-    /// (avoiding awkward phrases like "wearing completely nude" or "wearing wrapped in a towel").
+    /// Cleans a [SELFIE: ...] or extracted *action* scene string:
+    /// - strips raw '|' pipe fragments (if the LLM merged a [SCENE:] tag into [SELFIE:])
+    /// - strips parenthetical commentary like "(oil smudge still visible)"
+    /// - removes stale/conflicting clothing clauses when the live attire state overrides them!
+    /// </summary>
+    public static string SanitizeSceneText(string scene, string? activeOutfit)
+    {
+        if (string.IsNullOrWhiteSpace(scene)) return "";
+
+        // If the LLM leaked pipe-separated [SCENE: loc | outfit | act] inside [SELFIE:], strip clothing pipe parts
+        var rawParts = scene.Split('|', StringSplitOptions.RemoveEmptyEntries);
+        var cleanClauses = new List<string>();
+        bool overrideClothing = !string.IsNullOrWhiteSpace(activeOutfit);
+
+        foreach (var part in rawParts)
+        {
+            var noParens = Regex.Replace(part, @"\([^)]*\)", " ");
+            foreach (var sub in noParens.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var seg = Regex.Replace(sub, @"\s+", " ").Trim();
+                if (string.IsNullOrWhiteSpace(seg)) continue;
+
+                // Always drop negated garment text ("tank top discarded", "shirt off") from positive scene
+                if (NegatedItemClauseRegex.IsMatch(seg) && (TopItemWordRegex.IsMatch(seg) || BottomItemWordRegex.IsMatch(seg)))
+                    continue;
+
+                // If live outfit state is set (especially nude/topless/bottomless or new outfit), drop conflicting clothing clauses from stale [SELFIE:]
+                if (overrideClothing && VisualAnchorGarmentRegex.IsMatch(seg))
+                    continue;
+
+                cleanClauses.Add(seg);
+            }
+        }
+
+        var result = string.Join(", ", cleanClauses).Trim();
+        if (result.Length > 110) result = result[..110].TrimEnd(' ', ',');
+        return result;
+    }
+
+    /// <summary>
+    /// Formats an outfit or undressed state for high-priority front-loaded CLIP attention in haven-diff-server
+    /// (supports haven-diffusion's norm-preserving (token:weight) syntax!).
+    /// </summary>
+    public static string FormatDiffusionFrontAttire(string? outfit)
+    {
+        if (string.IsNullOrWhiteSpace(outfit)) return "";
+        var normalized = NormalizeSceneOutfitTag(outfit) ?? outfit.Trim();
+        var clean = normalized.Trim().Trim(',', '.');
+        if (string.IsNullOrWhiteSpace(clean)) return "";
+
+        if (IsNudeState(clean))
+            return "(completely nude:1.45), (naked:1.35), (bare breasts:1.3), unclothed, bare skin, medium shot";
+
+        if (IsToplessState(clean))
+        {
+            var bottomMatch = Regex.Match(clean, @"wearing\s+(.+)$", RegexOptions.IgnoreCase);
+            var bottom = bottomMatch.Success ? $", wearing {bottomMatch.Groups[1].Value.Trim()}" : "";
+            return $"(topless:1.4), (bare breasts:1.35), bare upper body{bottom}, medium shot";
+        }
+
+        if (IsBottomlessState(clean))
+            return $"({clean}:1.3), bare legs, full body shot";
+
+        if (clean.StartsWith("wrapped in ", StringComparison.OrdinalIgnoreCase))
+            return $"({clean}:1.25), medium shot";
+
+        if (clean.StartsWith("wearing ", StringComparison.OrdinalIgnoreCase) ||
+            clean.StartsWith("dressed in ", StringComparison.OrdinalIgnoreCase))
+            return $"({clean}:1.25)";
+
+        return $"(wearing {clean}:1.25)";
+    }
+
+    /// <summary>
+    /// Clean human/prompt formatting without weights (used for captions & simple formatting).
     /// </summary>
     public static string FormatAttireForDiffusion(string? outfit)
     {
         if (string.IsNullOrWhiteSpace(outfit)) return "";
-        var clean = outfit.Trim().Trim(',', '.');
+        var clean = (NormalizeSceneOutfitTag(outfit) ?? outfit).Trim().Trim(',', '.');
         if (string.IsNullOrWhiteSpace(clean)) return "";
 
         if (IsNudeState(clean) ||
@@ -305,8 +496,8 @@ public static class ClothingStateEngine
     }
 
     /// <summary>
-    /// Generates state-aligned negative prompt tokens when a companion is nude, topless, or bottomless
-    /// so Diffusion does not hallucinate unwanted shirts/pants/underwear back onto the character.
+    /// Generates strongly weighted negative prompt tokens when a companion is nude, topless, or bottomless
+    /// so SD 1.5 / DreamShaper8 LCM does not paint shirts/tank tops/shorts/underwear back onto the character.
     /// </summary>
     public static string BuildClothingNegativePrompt(string? outfitOrScene)
     {
@@ -314,26 +505,33 @@ public static class ClothingStateEngine
 
         if (IsNudeState(outfitOrScene))
         {
-            return "clothes, clothing, dressed, fully clothed, shirt, t-shirt, top, hoodie, dress, gown, pants, jeans, shorts, skirt, underwear, bra, panties, lingerie, bikini, swimsuit, armor, robe, cloak, corset, bodysuit";
+            return "(clothes:1.45), (clothed:1.4), (dressed:1.4), (shirt:1.35), (tank top:1.4), (top:1.3), (shorts:1.35), (pants:1.35), (underwear:1.4), (bra:1.4), (panties:1.4), (lingerie:1.3), hoodie, dress, skirt, bikini, swimsuit, armor, robe, corset, bodysuit";
         }
 
         var negParts = new List<string>();
         if (IsToplessState(outfitOrScene))
         {
-            negParts.Add("shirt, t-shirt, tee, top, hoodie, sweater, blouse, jacket, bra, bralette, dress, corset, bodysuit, armor, robe");
+            negParts.Add("(shirt:1.4), (tank top:1.45), (top:1.35), (bra:1.45), (bralette:1.4), t-shirt, tee, hoodie, sweater, blouse, jacket, dress, corset, bodysuit, bikini top");
         }
         if (IsBottomlessState(outfitOrScene))
         {
-            negParts.Add("pants, jeans, trousers, shorts, skirt, miniskirt, leggings, sweatpants");
+            negParts.Add("(pants:1.4), (jeans:1.4), (shorts:1.4), (skirt:1.4), trousers, miniskirt, leggings, sweatpants");
             if (outfitOrScene.Contains("no panties", StringComparison.OrdinalIgnoreCase) ||
                 outfitOrScene.Contains("no underwear", StringComparison.OrdinalIgnoreCase) ||
                 outfitOrScene.Contains("bare below", StringComparison.OrdinalIgnoreCase))
             {
-                negParts.Add("panties, underwear, thong");
+                negParts.Add("(panties:1.4), (underwear:1.4), thong");
             }
         }
 
         return string.Join(", ", negParts);
+    }
+
+    public static bool IsRevealingOrUndressedState(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        return IsNudeState(text) || IsToplessState(text) || IsBottomlessState(text) ||
+               Regex.IsMatch(text, @"\b(?:lingerie|bikini|bra\s+and\s+panties|underwear|towel|sheer|nightgown)\b", RegexOptions.IgnoreCase);
     }
 
     public static bool IsNudeState(string? text)

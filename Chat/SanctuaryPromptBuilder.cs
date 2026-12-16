@@ -168,7 +168,7 @@ public static class SanctuaryPromptBuilder
         }
 
         sb.AppendLine(WritingStyles.GetStyleDirective(rpConfig?.WritingStyle));
-        sb.AppendLine("Optional inline tags (placed at the very end of your reply): [SELFIE: brief visual pose, current outfit/state, expression, setting] when taking/sending a photo; [SCENE: location | exact current outfit or undressed state | activity] whenever the location or what you are wearing changes so visuals stay synced; [REMEMBER: CATEGORY | Title | Fact] to commit an important lasting fact to memory.");
+        sb.AppendLine("Optional inline tags (placed at the very end of your reply): [SELFIE: brief visual pose, expression, setting] when taking/sending a photo; [SCENE: location | current attire (if undressed, write literally 'completely nude' or 'topless in shorts' — never 'shirt discarded') | activity] whenever location or attire changes; [REMEMBER: CATEGORY | Title | Fact] to commit a lasting fact to memory.");
 
         // 7. Rolling Chapter Chronicle (long-term story continuity from earlier turns)
         if (!string.IsNullOrWhiteSpace(chapterSummary))

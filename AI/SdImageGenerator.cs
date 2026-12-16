@@ -81,14 +81,17 @@ public class SdImageGenerator
         string? explicitLoraFile = null,
         float explicitLoraWeight = 0.8f)
     {
-        var positiveEnhancers = "raw photo, 8k uhd, dslr, high quality, film grain, Fujifilm XT3, candid selfie, natural lighting, realistic skin texture, soft shadows, sharp focus, masterpiece";
-        var defaultNegatives = "(deformed, distorted, disfigured:1.3), poorly drawn, bad anatomy, wrong anatomy, extra limb, missing limb, floating limbs, (mutated hands and fingers:1.4), disconnected limbs, mutation, mutated, ugly, disgusting, blurry, amputation, watermark, signature, text, cartoon, 3d, cgi, render, illustration";
+        var isRevealing = ClothingStateEngine.IsRevealingOrUndressedState(prompt) || !string.IsNullOrWhiteSpace(negativePrompt);
+        var positiveEnhancers = isRevealing
+            ? "raw photo, natural lighting, realistic skin texture, soft shadows, sharp focus, masterpiece"
+            : "raw photo, 8k uhd, dslr, high quality, film grain, candid selfie, natural lighting, realistic skin texture, sharp focus, masterpiece";
+        var defaultNegatives = "(deformed, distorted, disfigured:1.3), poorly drawn, bad anatomy, wrong anatomy, extra limb, missing limb, floating limbs, (mutated hands and fingers:1.4), disconnected limbs, mutation, mutated, ugly, blurry, watermark, signature, text, cartoon, 3d, cgi, render, illustration";
         var effectiveNeg = string.IsNullOrEmpty(negativePrompt) ? defaultNegatives : $"{negativePrompt}, {defaultNegatives}";
 
         // Priority 1: Bare-metal ISO C++20 haven-diff-server (:1235)
         if (await _sidecar.IsHavenDiffusionHealthyAsync())
         {
-            var res = await GenerateViaHavenDiffusionAsync(prompt, positiveEnhancers, effectiveNeg, width, height, explicitLoraFile, explicitLoraWeight);
+            var res = await GenerateViaHavenDiffusionAsync(prompt, positiveEnhancers, effectiveNeg, width, height, explicitLoraFile, explicitLoraWeight, hasStrongNegative: !string.IsNullOrWhiteSpace(negativePrompt));
             if (res.url != null) return res;
             Console.Error.WriteLine($"[sanctuary-sd] haven-diff-server attempt returned error: {res.error}");
         }
@@ -159,7 +162,8 @@ public class SdImageGenerator
         int width,
         int height,
         string? explicitLoraFile = null,
-        float explicitLoraWeight = 0.8f)
+        float explicitLoraWeight = 0.8f,
+        bool hasStrongNegative = false)
     {
         var (loadedModel, modelFamily, serverLoras) = await ProbeHavenDiffusionStateAsync();
 
@@ -199,13 +203,14 @@ public class SdImageGenerator
             }
         }
 
-        var res = await PostHavenDiffusionAsync(prompt, positiveEnhancers, negativePrompt, width, height, isFastModel ? 6 : 12, effectiveModel, matchedLoras);
+        float? cfgOverride = (isFastModel && hasStrongNegative) ? 2.0f : null;
+        var res = await PostHavenDiffusionAsync(prompt, positiveEnhancers, negativePrompt, width, height, isFastModel ? 6 : 12, effectiveModel, matchedLoras, cfgOverride);
         if (res.url != null || matchedLoras.Count == 0)
             return res;
 
         // If a LoRA failed to stack cleanly on the active checkpoint, retry once cleanly without LoRAs
         Console.Error.WriteLine($"[sanctuary-sd] Retrying haven-diff-server without LoRAs after error: {res.error}");
-        return await PostHavenDiffusionAsync(prompt, positiveEnhancers, negativePrompt, width, height, isFastModel ? 6 : 12, effectiveModel, null);
+        return await PostHavenDiffusionAsync(prompt, positiveEnhancers, negativePrompt, width, height, isFastModel ? 6 : 12, effectiveModel, null, cfgOverride);
     }
 
     private async Task<(string? url, string? error)> PostHavenDiffusionAsync(
@@ -216,7 +221,8 @@ public class SdImageGenerator
         int height,
         int steps,
         string? modelName,
-        List<(string Name, string FileName, float Weight)>? loras)
+        List<(string Name, string FileName, float Weight)>? loras,
+        float? cfgScaleOverride = null)
     {
         try
         {
@@ -229,6 +235,8 @@ public class SdImageGenerator
                 ["steps"] = steps,
                 ["autocap"] = true
             };
+            if (cfgScaleOverride.HasValue)
+                payload["cfg_scale"] = cfgScaleOverride.Value;
             if (!string.IsNullOrWhiteSpace(modelName) && !modelName.Equals("none", StringComparison.OrdinalIgnoreCase))
                 payload["model"] = modelName;
             if (loras is { Count: > 0 })

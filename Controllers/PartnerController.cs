@@ -245,17 +245,20 @@ public class PartnerController : ControllerBase
         var card = await _db.GetCard(cardId) ?? new CharacterCard { Id = cardId, Name = "Riley Jensen" };
         var rpCfg = await _db.GetRoleplayConfig(cardId, card);
         var savedWardrobe = await _db.GetSetting($"outfit_{cardId}") ?? await _db.GetSetting($"wardrobe_{cardId}");
-        var outfit = string.IsNullOrWhiteSpace(dto.Outfit) ? (savedWardrobe ?? "cozy comfortable clothes") : dto.Outfit.Trim();
+        var rawOutfit = string.IsNullOrWhiteSpace(dto.Outfit) ? (savedWardrobe ?? "cozy comfortable clothes") : dto.Outfit.Trim();
+        var outfit = ClothingStateEngine.NormalizeSceneOutfitTag(rawOutfit) ?? rawOutfit;
         var fallbackSetting = !string.IsNullOrWhiteSpace(rpCfg.Location) ? rpCfg.Location : "cozy bedroom";
         var rawSetting = string.IsNullOrWhiteSpace(dto.Setting) ? fallbackSetting : dto.Setting;
         var setting = System.Text.RegularExpressions.Regex.Replace(rawSetting, @"[^\u0020-\u007E]", "").Trim();
         if (string.IsNullOrWhiteSpace(setting)) setting = "cozy bedroom";
 
         var rawAnchor = string.IsNullOrWhiteSpace(card.VisualAnchor) ? $"1girl, solo, {card.Name}" : card.VisualAnchor;
-        var anchor = ClothingStateEngine.StripClothingFromVisualAnchor(rawAnchor, outfit);
-        var formattedAttire = ClothingStateEngine.FormatAttireForDiffusion(outfit);
-        var negativePrompt = ClothingStateEngine.BuildClothingNegativePrompt(outfit);
-        var prompt = $"{anchor}, {formattedAttire}, in {setting}, candid mobile selfie, looking at camera, warm affectionate smile";
+        var poseText = ClothingStateEngine.IsRevealingOrUndressedState(outfit)
+            ? "looking at camera, warm seductive smile, natural pose"
+            : "candid mobile selfie, looking at camera, warm affectionate smile";
+        var renderSpec = SmartSelfieEngine.BuildFinalRenderSpec(rawAnchor, outfit, poseText, setting);
+        var prompt = renderSpec.PositivePrompt;
+        var negativePrompt = renderSpec.NegativePrompt;
 
         var ready = await _sd.IsSdAvailableAsync();
         if (!ready)

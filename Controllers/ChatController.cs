@@ -719,15 +719,23 @@ public class ChatController : ControllerBase
             if (!string.IsNullOrWhiteSpace(sceneUpdate.Activity)) { rpCfg.Activity = sceneUpdate.Activity; changed = true; }
             if (changed) await _db.SaveRoleplayConfig(rpCfg);
             if (!string.IsNullOrWhiteSpace(sceneUpdate.Outfit))
-                newOutfit = sceneUpdate.Outfit;
+                newOutfit = ClothingStateEngine.NormalizeSceneOutfitTag(sceneUpdate.Outfit, existingOutfit);
         }
 
         if (!string.IsNullOrWhiteSpace(explicitOutfitTag))
-            newOutfit = explicitOutfitTag;
+            newOutfit = ClothingStateEngine.NormalizeSceneOutfitTag(explicitOutfitTag, existingOutfit);
 
-        // Automatically track natural-language clothing state changes in companion prose even when [SCENE: ...] is omitted!
-        if (string.IsNullOrWhiteSpace(newOutfit))
-            newOutfit = ClothingStateEngine.DetectClothingChangeFromProse(cleanReply, existingOutfit);
+        // Automatically track natural-language clothing state changes in companion prose AND mutual user cues.
+        // Also overrides a stale [SCENE:] tag if prose/user clearly undressed to nude/topless during this turn!
+        var proseOutfit = ClothingStateEngine.DetectClothingChangeFromProse(cleanReply, existingOutfit, userMessage);
+        if (string.IsNullOrWhiteSpace(newOutfit) ||
+            (!string.IsNullOrWhiteSpace(proseOutfit) &&
+             ClothingStateEngine.IsNudeState(proseOutfit) &&
+             !ClothingStateEngine.IsNudeState(newOutfit)))
+        {
+            if (!string.IsNullOrWhiteSpace(proseOutfit))
+                newOutfit = proseOutfit;
+        }
 
         if (!string.IsNullOrWhiteSpace(newOutfit) && !string.Equals(newOutfit, existingOutfit, StringComparison.OrdinalIgnoreCase))
         {
