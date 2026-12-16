@@ -18,8 +18,10 @@ var openBrowser = args.Any(a => a.Equals("--open", StringComparison.OrdinalIgnor
 var filteredArgs = args.Where(a => !a.Equals("--open", StringComparison.OrdinalIgnoreCase)).ToArray();
 
 var baseDir = AppContext.BaseDirectory;
+var cwdIsProject = File.Exists(Path.Combine(Directory.GetCurrentDirectory(), "sanctuary-server.csproj"));
 var publishedWwwRoot = Path.Combine(baseDir, "wwwroot");
-var webOptions = Directory.Exists(publishedWwwRoot)
+var publishedIndex = Path.Combine(publishedWwwRoot, "index.html");
+var webOptions = (!cwdIsProject && File.Exists(publishedIndex))
     ? new WebApplicationOptions
     {
         Args = filteredArgs,
