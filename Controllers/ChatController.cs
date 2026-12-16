@@ -254,7 +254,7 @@ public class ChatController : ControllerBase
         if (string.IsNullOrWhiteSpace(reply))
             reply = "I'm right here with you. (Offline standby)";
 
-        var (cleanReply, renderJobId, msgId, updatedAffect) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
+        var (cleanReply, renderJobId, msgId, updatedAffect, updatedOutfit) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
 
         return Ok(new
         {
@@ -271,6 +271,7 @@ public class ChatController : ControllerBase
             rpMode = ctx.RpMode,
             writingStyle = ctx.WritingStyle,
             affectMood = updatedAffect.PrimaryMood,
+            currentOutfit = updatedOutfit,
             contextTokens = ctx.EstimatedTotalTokens,
             engine = _ai.ActiveEngineName
         });
@@ -322,7 +323,7 @@ public class ChatController : ControllerBase
         if (string.IsNullOrWhiteSpace(reply))
             reply = "I'm right here with you. (Offline standby)";
 
-        var (cleanReply, renderJobId, asstMsgId, updatedAffect) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
+        var (cleanReply, renderJobId, asstMsgId, updatedAffect, updatedOutfit) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
 
         await WriteSseEventAsync(new
         {
@@ -339,6 +340,7 @@ public class ChatController : ControllerBase
             rpMode = ctx.RpMode,
             writingStyle = ctx.WritingStyle,
             affectMood = updatedAffect.PrimaryMood,
+            currentOutfit = updatedOutfit,
             contextTokens = ctx.EstimatedTotalTokens,
             engine = _ai.ActiveEngineName
         }, ct);
@@ -388,14 +390,14 @@ public class ChatController : ControllerBase
         if (string.IsNullOrWhiteSpace(reply))
             reply = "I'm right here with you. (Offline standby)";
 
-        var (cleanReply, pendingScenePrompt, updatedAffect) = await ProcessReplySideEffectsAsync(cardId, ctx.Card, lastUser.Content, reply);
+        var (cleanReply, pendingSceneSpec, updatedAffect, updatedOutfit) = await ProcessReplySideEffectsAsync(cardId, ctx.Card, lastUser.Content, reply);
 
         // Append non-destructively onto the last assistant message if it follows lastUser
         if (lastAsst != null && lastAsst.Id > lastUser.Id)
         {
             var (ok, swipes, activeIdx) = await _db.AppendSwipe(lastAsst.Id, cleanReply);
-            string? renderJobId = !string.IsNullOrWhiteSpace(pendingScenePrompt)
-                ? _sceneRenderer.QueueSceneRender(cardId, ctx.Card.Name, convId, lastAsst.Id, pendingScenePrompt, ctx.Card.LoraModel, ctx.Card.LoraWeight)
+            string? renderJobId = pendingSceneSpec != null
+                ? _sceneRenderer.QueueSceneRender(cardId, ctx.Card.Name, convId, lastAsst.Id, pendingSceneSpec.PositivePrompt, ctx.Card.LoraModel, ctx.Card.LoraWeight, negativePrompt: pendingSceneSpec.NegativePrompt)
                 : null;
             return Ok(new
             {
@@ -412,6 +414,7 @@ public class ChatController : ControllerBase
                 rpMode = ctx.RpMode,
                 writingStyle = ctx.WritingStyle,
                 affectMood = updatedAffect.PrimaryMood,
+                currentOutfit = updatedOutfit,
                 engine = _ai.ActiveEngineName
             });
         }
@@ -419,8 +422,8 @@ public class ChatController : ControllerBase
         // Otherwise create a brand-new assistant message and queue async render if needed
         await _db.AddMessage(convId, "assistant", cleanReply, null, cardId);
         var newMsgId = await _db.GetLastMessageId(convId);
-        string? newRenderJobId = !string.IsNullOrWhiteSpace(pendingScenePrompt)
-            ? _sceneRenderer.QueueSceneRender(cardId, ctx.Card.Name, convId, newMsgId, pendingScenePrompt, ctx.Card.LoraModel, ctx.Card.LoraWeight)
+        string? newRenderJobId = pendingSceneSpec != null
+            ? _sceneRenderer.QueueSceneRender(cardId, ctx.Card.Name, convId, newMsgId, pendingSceneSpec.PositivePrompt, ctx.Card.LoraModel, ctx.Card.LoraWeight, negativePrompt: pendingSceneSpec.NegativePrompt)
             : null;
         return Ok(new
         {
@@ -437,6 +440,7 @@ public class ChatController : ControllerBase
             rpMode = ctx.RpMode,
             writingStyle = ctx.WritingStyle,
             affectMood = updatedAffect.PrimaryMood,
+            currentOutfit = updatedOutfit,
             engine = _ai.ActiveEngineName
         });
     }
@@ -478,7 +482,7 @@ public class ChatController : ControllerBase
         if (string.IsNullOrWhiteSpace(continuationRaw) || continuationRaw.Contains("Offline standby", StringComparison.OrdinalIgnoreCase))
             return StatusCode(503, new { ok = false, error = "Local engine is offline; cannot continue narration." });
 
-        var (cleanCont, _, updatedAffect) = await ProcessReplySideEffectsAsync(cardId, ctx.Card, lastAsst.Content, continuationRaw);
+        var (cleanCont, _, updatedAffect, updatedOutfit) = await ProcessReplySideEffectsAsync(cardId, ctx.Card, lastAsst.Content, continuationRaw);
         var merged = $"{lastAsst.Content.TrimEnd()}\n\n{cleanCont.TrimStart()}";
         await _db.UpdateMessage(lastAsst.Id, merged);
 
@@ -489,6 +493,7 @@ public class ChatController : ControllerBase
             reply = merged,
             appended = cleanCont,
             affectMood = updatedAffect.PrimaryMood,
+            currentOutfit = updatedOutfit,
             engine = _ai.ActiveEngineName
         });
     }
@@ -686,7 +691,7 @@ public class ChatController : ControllerBase
             packed.EstimatedPromptTokens + packed.EstimatedHistoryTokens);
     }
 
-    private async Task<(string CleanReply, string? PendingScenePrompt, AffectState UpdatedAffect)> ProcessReplySideEffectsAsync(
+    private async Task<(string CleanReply, ContextualSceneRenderSpec? PendingSceneSpec, AffectState UpdatedAffect, string? UpdatedOutfit)> ProcessReplySideEffectsAsync(
         string cardId,
         CharacterCard card,
         string userMessage,
@@ -700,6 +705,13 @@ public class ChatController : ControllerBase
         var rpCfg = await _db.GetRoleplayConfig(cardId, card);
         SceneTagUpdate? sceneUpdate;
         (cleanReply, sceneUpdate) = AffectEngine.ExtractSceneTag(cleanReply);
+
+        string? explicitOutfitTag;
+        (cleanReply, explicitOutfitTag) = ClothingStateEngine.ExtractExplicitOutfitTag(cleanReply);
+
+        var existingOutfit = await _db.GetSetting($"outfit_{cardId}") ?? await _db.GetSetting($"wardrobe_{cardId}");
+        string? newOutfit = null;
+
         if (sceneUpdate != null)
         {
             var changed = false;
@@ -707,33 +719,49 @@ public class ChatController : ControllerBase
             if (!string.IsNullOrWhiteSpace(sceneUpdate.Activity)) { rpCfg.Activity = sceneUpdate.Activity; changed = true; }
             if (changed) await _db.SaveRoleplayConfig(rpCfg);
             if (!string.IsNullOrWhiteSpace(sceneUpdate.Outfit))
-                await _db.SetSetting($"outfit_{cardId}", sceneUpdate.Outfit);
+                newOutfit = sceneUpdate.Outfit;
+        }
+
+        if (!string.IsNullOrWhiteSpace(explicitOutfitTag))
+            newOutfit = explicitOutfitTag;
+
+        // Automatically track natural-language clothing state changes in companion prose even when [SCENE: ...] is omitted!
+        if (string.IsNullOrWhiteSpace(newOutfit))
+            newOutfit = ClothingStateEngine.DetectClothingChangeFromProse(cleanReply, existingOutfit);
+
+        if (!string.IsNullOrWhiteSpace(newOutfit) && !string.Equals(newOutfit, existingOutfit, StringComparison.OrdinalIgnoreCase))
+        {
+            await _db.SetSetting($"outfit_{cardId}", newOutfit);
+            Console.WriteLine($"[sanctuary-outfit] Synced live attire for {cardId}: '{newOutfit}'");
+        }
+        else
+        {
+            newOutfit = null; // unchanged this turn
         }
 
         var affect = AffectEngine.EvolveAffect(await _db.GetAffectState(cardId), cardId, userMessage, cleanReply);
         await _db.SaveAffectState(affect);
 
-        string? pendingScenePrompt = null;
+        ContextualSceneRenderSpec? pendingSceneSpec = null;
         if (SmartSelfieEngine.ShouldAutoTriggerSelfie(userMessage) || rawReply.Contains("[SELFIE", StringComparison.OrdinalIgnoreCase))
         {
             if (await _sd.IsSdAvailableAsync())
             {
-                var wardrobe = await _db.GetSetting($"outfit_{cardId}") ?? await _db.GetSetting($"wardrobe_{cardId}") ?? "";
-                pendingScenePrompt = await SmartSelfieEngine.GenerateContextualSelfiePromptAsync(
+                var wardrobe = newOutfit ?? existingOutfit ?? "";
+                pendingSceneSpec = SmartSelfieEngine.BuildContextualSceneSpec(
                     rawReply,
                     userMessage,
                     card.VisualAnchor,
                     wardrobe,
                     card.Name,
-                    null,
                     rpCfg.Location);
             }
         }
 
-        return (cleanReply, pendingScenePrompt, affect);
+        return (cleanReply, pendingSceneSpec, affect, newOutfit);
     }
 
-    private async Task<(string CleanReply, string? RenderJobId, int MessageId, AffectState UpdatedAffect)> FinalizeAssistantTurnAsync(
+    private async Task<(string CleanReply, string? RenderJobId, int MessageId, AffectState UpdatedAffect, string? UpdatedOutfit)> FinalizeAssistantTurnAsync(
         string convId,
         string cardId,
         CharacterCard card,
@@ -741,7 +769,7 @@ public class ChatController : ControllerBase
         string rawReply,
         string? messageUuid)
     {
-        var (cleanReply, pendingScenePrompt, affect) = await ProcessReplySideEffectsAsync(cardId, card, userMessage, rawReply);
+        var (cleanReply, pendingSceneSpec, affect, updatedOutfit) = await ProcessReplySideEffectsAsync(cardId, card, userMessage, rawReply);
 
         // Save chat reply IMMEDIATELY (zero diffusion stall), then kick off non-blocking async render if triggered!
         var asstUuid = !string.IsNullOrEmpty(messageUuid) ? $"asst_{messageUuid}" : null;
@@ -750,20 +778,21 @@ public class ChatController : ControllerBase
         var msgId = await _db.GetLastMessageId(convId);
 
         string? renderJobId = null;
-        if (!string.IsNullOrWhiteSpace(pendingScenePrompt))
+        if (pendingSceneSpec != null)
         {
             renderJobId = _sceneRenderer.QueueSceneRender(
                 cardId,
                 card.Name,
                 convId,
                 msgId,
-                pendingScenePrompt,
+                pendingSceneSpec.PositivePrompt,
                 card.LoraModel,
                 card.LoraWeight,
-                $"Scene with {card.Name} ✨");
+                $"Scene with {card.Name} ✨",
+                negativePrompt: pendingSceneSpec.NegativePrompt);
         }
 
-        return (cleanReply, renderJobId, msgId, affect);
+        return (cleanReply, renderJobId, msgId, affect, updatedOutfit);
     }
 
     private async Task WriteSseEventAsync(object payload, CancellationToken ct)

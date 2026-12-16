@@ -52,7 +52,8 @@ public class AsyncSceneRenderer
         float loraWeight,
         string? caption = null,
         int width = 512,
-        int height = 640)
+        int height = 640,
+        string negativePrompt = "")
     {
         PruneOldJobs();
 
@@ -73,7 +74,7 @@ public class AsyncSceneRenderer
         {
             try
             {
-                var (imageUrl, err) = await _sd.GenerateImageAsync(prompt, "", width, height, loraModel, loraWeight);
+                var (imageUrl, err) = await _sd.GenerateImageAsync(prompt, negativePrompt ?? "", width, height, loraModel, loraWeight);
                 if (!string.IsNullOrWhiteSpace(imageUrl))
                 {
                     // Attach to chat message FIRST, then persist gallery item so cross-device sync never races

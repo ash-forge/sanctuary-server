@@ -1243,6 +1243,7 @@ async function sendMessage() {
         streamDiv.remove();
         const replyText = finalEvent?.reply || streamedText || "I'm right here with you.";
         renderAssistantMessage(replyText, finalEvent?.selfieUrl || null, finalEvent?.messageId || null, true, finalEvent?.swipes || null, finalEvent?.activeSwipeIndex || 0, finalEvent?.renderJobId || null);
+        if (finalEvent?.currentOutfit) syncLiveOutfitUi(finalEvent.currentOutfit);
     } catch {
         try {
             const resp = await fetch('/api/chat/send', {
@@ -1260,6 +1261,7 @@ async function sendMessage() {
             const data = await resp.json();
             streamDiv.remove();
             renderAssistantMessage(data.reply, data.selfieUrl, data.messageId, true, data.swipes || null, data.activeSwipeIndex || 0, data.renderJobId || null);
+            if (data.currentOutfit) syncLiveOutfitUi(data.currentOutfit);
         } catch (err2) {
             streamDiv.remove();
             showToast('Chat error: ' + err2.message, 'error');
@@ -1425,6 +1427,15 @@ async function playVoiceText(rawText, btnEl = null, voiceOverride = null) {
     }
 }
 
+function syncLiveOutfitUi(newOutfit) {
+    if (!newOutfit) return;
+    const badge = document.getElementById('activeOutfitBadge');
+    const input = document.getElementById('wardrobeInput');
+    if (badge) badge.textContent = `Active: ${newOutfit}`;
+    if (input) input.value = newOutfit;
+    if (typeof showToast === 'function') showToast(`👗 Visual attire synced: ${newOutfit}`, 'info', 3400);
+}
+
 async function triggerInstantSelfie() {
     if (!activeCard) return;
     showToast(`Rendering local portrait for ${activeCard.name} via haven-diff-server…`, 'info', 4500);
@@ -1435,7 +1446,7 @@ async function triggerInstantSelfie() {
             body: JSON.stringify({
                 cardId: activeCard.id,
                 outfit: '',
-                setting: 'cozy bedroom'
+                setting: ''
             })
         });
         if (resp.status === 423) { showVaultLockOverlay(); return; }
