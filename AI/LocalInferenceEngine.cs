@@ -71,7 +71,7 @@ public class LocalInferenceEngine
     private Process? _onDemandHavenProcess;
     private readonly SemaphoreSlim _launchGate = new(1, 1);
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(300) };
-    private readonly HttpClient _probeHttp = new() { Timeout = TimeSpan.FromMilliseconds(1800) };
+    private readonly HttpClient _probeHttp = new() { Timeout = TimeSpan.FromMilliseconds(3000) };
     private readonly IConfiguration _config;
 
     public bool IsManagedProcessRunning => IsProcessAlive(_onDemandHavenProcess) || IsProcessAlive(_sidecarProcess);
@@ -156,8 +156,10 @@ public class LocalInferenceEngine
     private Task LaunchHavenCppSidecarAsync(string exePath, string modelPath)
     {
         ActiveModelPath = modelPath;
-        var bindHost = string.IsNullOrWhiteSpace(Host) ? "127.0.0.1" : Host;
-        // Prefer loopback bind unless explicitly configured for LAN
+        // Always bind the Sanctuary-managed sidecar to loopback unless InferenceHost/LlamaServerHost is explicitly configured
+        var explicitInferenceHost = _config.GetValue<string>("Sanctuary:InferenceHost")
+            ?? _config.GetValue<string>("Sanctuary:LlamaServerHost");
+        var bindHost = string.IsNullOrWhiteSpace(explicitInferenceHost) ? "127.0.0.1" : explicitInferenceHost.Trim();
         if (!System.Net.IPAddress.TryParse(bindHost, out _))
             bindHost = "127.0.0.1";
 
@@ -374,8 +376,8 @@ public class LocalInferenceEngine
     public async Task<bool> IsHealthyAsync(int? targetPort = null)
     {
         if (targetPort.HasValue)
-            return await ProbeHealthUrlAsync($"http://127.0.0.1:{targetPort.Value}/health")
-                || (Host != "127.0.0.1" && await ProbeHealthUrlAsync($"http://{Host}:{targetPort.Value}/health"));
+            return await ProbeJsonHealthUrlAsync($"http://127.0.0.1:{targetPort.Value}/health")
+                || (Host != "127.0.0.1" && await ProbeJsonHealthUrlAsync($"http://{Host}:{targetPort.Value}/health"));
 
         return await ResolveActiveBackendAsync() != null;
     }
@@ -777,23 +779,31 @@ public class LocalInferenceEngine
             return new ActiveBackend(havenHealth.EngineName, HavenCppUrl, "default", HavenApiKey, havenHealth.HardwareBackend, havenHealth.IsHavenCpp);
 
         // Priority 2: Sanctuary-managed standalone haven-cpp sidecar (default :11438)
-        var localSidecar = $"http://127.0.0.1:{SidecarPort}";
-        if (!string.Equals(localSidecar, HavenCppUrl, StringComparison.OrdinalIgnoreCase))
+        var sidecarCandidates = new List<string> { $"http://127.0.0.1:{SidecarPort}" };
+        if (!string.IsNullOrWhiteSpace(Host) &&
+            !Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) &&
+            !Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
         {
-            var sidecarHealth = await ProbeHavenHealthAsync(localSidecar, ct);
+            sidecarCandidates.Add($"http://{Host}:{SidecarPort}");
+        }
+        foreach (var sidecarUrl in sidecarCandidates)
+        {
+            if (string.Equals(sidecarUrl, HavenCppUrl, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var sidecarHealth = await ProbeHavenHealthAsync(sidecarUrl, ct);
             if (sidecarHealth.Reachable)
-                return new ActiveBackend(sidecarHealth.EngineName, localSidecar, "default", null, sidecarHealth.HardwareBackend, sidecarHealth.IsHavenCpp);
+                return new ActiveBackend(sidecarHealth.EngineName, sidecarUrl, "default", null, sidecarHealth.HardwareBackend, sidecarHealth.IsHavenCpp);
         }
 
         // Priority 3: Optional user-configured external OpenAI-compatible sovereign endpoint
         if (!string.IsNullOrWhiteSpace(OpenAiCompatibleUrl) &&
-            (await ProbeHealthUrlAsync($"{OpenAiCompatibleUrl}/health", ct) || await ProbeHealthUrlAsync($"{OpenAiCompatibleUrl}/v1/models", ct)))
+            (await ProbeJsonHealthUrlAsync($"{OpenAiCompatibleUrl}/health", ct) || await ProbeJsonHealthUrlAsync($"{OpenAiCompatibleUrl}/v1/models", ct)))
         {
             return new ActiveBackend("openai-compatible", OpenAiCompatibleUrl, "default", OpenAiCompatibleApiKey, null, false);
         }
 
-        // Priority 4: Local Haven Server CS control plane (:18799) OpenAI gateway
-        if (await ProbeHealthUrlAsync($"{HavenServerUrl}/api/health", ct))
+        // Priority 4: Local Haven Server CS control plane (:18799) OpenAI gateway (real JSON endpoint is /health, not SPA HTML /api/health)
+        if (await ProbeJsonHealthUrlAsync($"{HavenServerUrl}/health", ct))
             return new ActiveBackend("haven-server-cs", HavenServerUrl, "auto", HavenApiKey, "haven-gateway", false);
 
         return null;
@@ -804,14 +814,17 @@ public class LocalInferenceEngine
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(1200);
+            cts.CancelAfter(2500);
             using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/health");
             if (!string.IsNullOrWhiteSpace(HavenApiKey))
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", HavenApiKey);
             using var resp = await _probeHttp.SendAsync(req, cts.Token);
             if (resp.IsSuccessStatusCode)
             {
-                var body = await resp.Content.ReadAsStringAsync(cts.Token);
+                var body = (await resp.Content.ReadAsStringAsync(cts.Token)).TrimStart();
+                if (!body.StartsWith('{'))
+                    return (false, false, "standby", null);
+
                 var isHaven = false;
                 var engineName = "haven-cpp";
                 string? hwBackend = null;
@@ -840,31 +853,36 @@ public class LocalInferenceEngine
                     if (doc.RootElement.TryGetProperty("backend", out var bProp) && bProp.ValueKind == JsonValueKind.String)
                         hwBackend = bProp.GetString();
                 }
-                catch { }
+                catch
+                {
+                    return (false, false, "standby", null);
+                }
 
                 return (true, isHaven, engineName, hwBackend);
             }
         }
         catch { }
 
-        // Fallback probe on /v1/models
-        if (await ProbeHealthUrlAsync($"{baseUrl}/v1/models", ct))
+        // Fallback probe on /v1/models (must return valid JSON)
+        if (await ProbeJsonHealthUrlAsync($"{baseUrl}/v1/models", ct))
             return (true, false, "openai-local", null);
 
         return (false, false, "standby", null);
     }
 
-    private async Task<bool> ProbeHealthUrlAsync(string url, CancellationToken ct = default)
+    private async Task<bool> ProbeJsonHealthUrlAsync(string url, CancellationToken ct = default)
     {
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(1200);
+            cts.CancelAfter(2500);
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             if (!string.IsNullOrWhiteSpace(HavenApiKey))
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", HavenApiKey);
             using var resp = await _probeHttp.SendAsync(req, cts.Token);
-            return resp.IsSuccessStatusCode;
+            if (!resp.IsSuccessStatusCode) return false;
+            var body = (await resp.Content.ReadAsStringAsync(cts.Token)).TrimStart();
+            return body.StartsWith('{') || body.StartsWith('[');
         }
         catch
         {

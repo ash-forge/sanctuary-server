@@ -26,7 +26,7 @@ public class SdSidecarManager
     private Process? _onDemandHavenDiffProcess;
     private readonly SemaphoreSlim _launchGate = new(1, 1);
     private readonly IConfiguration _config;
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(2) };
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(4) };
     public string Host { get; }
     public int SdPort { get; }
     public int HavenDiffusionPort { get; }
@@ -119,7 +119,7 @@ public class SdSidecarManager
     {
         try
         {
-            using var cts = new CancellationTokenSource(1200);
+            using var cts = new CancellationTokenSource(2500);
             using var resp = await _http.GetAsync($"{HavenDiffusionUrl}/health", cts.Token);
             if (resp.IsSuccessStatusCode)
             {
