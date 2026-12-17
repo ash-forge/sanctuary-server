@@ -179,6 +179,10 @@ public class LocalInferenceEngine
         psi.ArgumentList.Add(modelPath);
         psi.ArgumentList.Add("--persona");
         psi.ArgumentList.Add("none");
+        if (!_config.GetValue<bool>("Sanctuary:AllowSidecarPlugins", false))
+            psi.ArgumentList.Add("--no-plugins");
+        if (!_config.GetValue<bool>("Sanctuary:AllowSidecarCluster", false))
+            psi.ArgumentList.Add("--no-cluster");
 
         if (_config.GetValue<bool>("Sanctuary:EnableCudaSidecar", false))
             psi.ArgumentList.Add("--gpu");
@@ -455,6 +459,12 @@ public class LocalInferenceEngine
             psi.ArgumentList.Add("127.0.0.1");
             psi.ArgumentList.Add("--port");
             psi.ArgumentList.Add(HavenCppPort.ToString());
+            psi.ArgumentList.Add("--persona");
+            psi.ArgumentList.Add("none");
+            if (!_config.GetValue<bool>("Sanctuary:AllowSidecarPlugins", false))
+                psi.ArgumentList.Add("--no-plugins");
+            if (!_config.GetValue<bool>("Sanctuary:AllowSidecarCluster", false))
+                psi.ArgumentList.Add("--no-cluster");
             if (!string.IsNullOrWhiteSpace(modelPath))
             {
                 psi.ArgumentList.Add("--model");
