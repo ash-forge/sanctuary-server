@@ -29,7 +29,7 @@ public sealed record VoiceSynthesizeResult(string AudioUrl, string Engine, bool 
 
 public class NeuralVoiceService
 {
-    private static readonly Regex SafeCustomVoiceIdRegex = new(@"^[a-zA-Z0-9][a-zA-Z0-9._\-]{0,63}$", RegexOptions.Compiled);
+    private static readonly Regex SafeCustomVoiceIdRegex = new(@"^[a-zA-Z0-9][a-zA-Z0-9._\-:]{0,95}$", RegexOptions.Compiled);
 
     private readonly IConfiguration _config;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(45) };
@@ -254,7 +254,7 @@ public class NeuralVoiceService
             return new SanctuaryEngineActionResult(
                 true, false, true, false, true,
                 "haven-voice", _havenVoiceUrl, binPath,
-                $"Launched haven-voice-server (PID {proc.Id}) — still loading Kokoro-82M weights on {_havenVoiceUrl}. Refresh in a moment.");
+                $"Launched haven-voice-server (PID {proc.Id}) — still loading neural voice weights (Phonon / Kokoro / Piper) on {_havenVoiceUrl}. Refresh in a moment.");
         }
         finally
         {
@@ -417,8 +417,8 @@ public class NeuralVoiceService
 
         var selectedVoice = MapCompanionVoice(voiceId, cardId);
 
-        // 1. Priority 1: Bare-metal ISO C++20 haven-voice (:11440) — Kokoro-82M 24 kHz neural speech + Vocal Forge blends
-        var hvUrl = await TryOpenAiTtsEndpointAsync(_havenVoiceUrl, _havenVoiceApiKey, "kokoro-82m", cleaned, selectedVoice, ct);
+        // 1. Priority 1: Bare-metal ISO C++20 haven-voice (:11440) — Phonon C++20 + Kokoro-82M + Piper VITS (auto-routed)
+        var hvUrl = await TryOpenAiTtsEndpointAsync(_havenVoiceUrl, _havenVoiceApiKey, "auto", cleaned, selectedVoice, ct);
         if (hvUrl != null) return new VoiceSynthesizeResult(hvUrl, "haven-voice", IsNeural: true);
 
         // 1b. If haven-voice binary is installed locally and wasn't manually stopped, wake it up on demand instead of falling back to robotic SAPI!
@@ -430,7 +430,7 @@ public class NeuralVoiceService
             var launch = await StartHavenVoiceOnDemandAsync(ct);
             if (launch.Online)
             {
-                var wokenUrl = await TryOpenAiTtsEndpointAsync(_havenVoiceUrl, _havenVoiceApiKey, "kokoro-82m", cleaned, selectedVoice, ct);
+                var wokenUrl = await TryOpenAiTtsEndpointAsync(_havenVoiceUrl, _havenVoiceApiKey, "auto", cleaned, selectedVoice, ct);
                 if (wokenUrl != null) return new VoiceSynthesizeResult(wokenUrl, "haven-voice", IsNeural: true);
             }
         }
