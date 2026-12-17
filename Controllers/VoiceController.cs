@@ -48,6 +48,11 @@ public class VoiceController : ControllerBase
         {
             ok = true,
             engine = diag.ActiveEngine,
+            isNeural = diag.IsNeural,
+            installed = diag.Installed,
+            canStart = !diag.IsNeural && diag.Installed,
+            managed = diag.Managed,
+            endpoint = diag.Endpoint,
             count = voices.Count,
             voices
         });
@@ -68,10 +73,16 @@ public class VoiceController : ControllerBase
             }
         }
 
-        var audioUrl = await _voice.SynthesizeSpeechAsync(req.Text, voiceId, req.CardId, ct);
-        if (!string.IsNullOrEmpty(audioUrl))
+        var result = await _voice.SynthesizeSpeechDetailedAsync(req.Text, voiceId, req.CardId, ct);
+        if (result != null && !string.IsNullOrEmpty(result.AudioUrl))
         {
-            return Ok(new { ok = true, audioUrl });
+            return Ok(new
+            {
+                ok = true,
+                audioUrl = result.AudioUrl,
+                engine = result.Engine,
+                isNeural = result.IsNeural
+            });
         }
 
         return StatusCode(500, new { ok = false, error = "Failed to synthesize neural audio." });

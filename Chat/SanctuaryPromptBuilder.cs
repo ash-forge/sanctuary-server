@@ -60,16 +60,22 @@ public static class SanctuaryPromptBuilder
                 $"You are {card.Name} in an immersive, private interactive roleplay with {effectiveName}."
         });
 
+        var effectiveGender = profile != null && !string.IsNullOrWhiteSpace(profile.Gender)
+            && !profile.Gender.Trim().Equals("Prefer not to say", StringComparison.OrdinalIgnoreCase)
+            ? profile.Gender.Trim()
+            : "";
+        var effectivePronouns = profile?.ResolveEffectivePronouns() ?? "";
+
         if (!string.IsNullOrWhiteSpace(card.Description))
-            sb.AppendLine($"\n[CHARACTER DESCRIPTION]\n{ParseMacros(card.Description, card.Name, effectiveName)}");
+            sb.AppendLine($"\n[CHARACTER DESCRIPTION]\n{ParseMacros(card.Description, card.Name, effectiveName, effectiveGender, effectivePronouns)}");
         if (!string.IsNullOrWhiteSpace(card.Personality))
-            sb.AppendLine($"\n[PERSONALITY]\n{ParseMacros(card.Personality, card.Name, effectiveName)}");
+            sb.AppendLine($"\n[PERSONALITY]\n{ParseMacros(card.Personality, card.Name, effectiveName, effectiveGender, effectivePronouns)}");
         if (!string.IsNullOrWhiteSpace(card.Scenario))
-            sb.AppendLine($"\n[SCENARIO]\n{ParseMacros(card.Scenario, card.Name, effectiveName)}");
+            sb.AppendLine($"\n[SCENARIO]\n{ParseMacros(card.Scenario, card.Name, effectiveName, effectiveGender, effectivePronouns)}");
         if (!string.IsNullOrWhiteSpace(card.MesExample))
-            sb.AppendLine($"\n[DIALOGUE EXAMPLES]\n{ParseMacros(card.MesExample, card.Name, effectiveName)}");
+            sb.AppendLine($"\n[DIALOGUE EXAMPLES]\n{ParseMacros(card.MesExample, card.Name, effectiveName, effectiveGender, effectivePronouns)}");
         if (!string.IsNullOrWhiteSpace(card.SystemPrompt))
-            sb.AppendLine($"\n[CARD SYSTEM DIRECTIVE]\n{ParseMacros(card.SystemPrompt, card.Name, effectiveName)}");
+            sb.AppendLine($"\n[CARD SYSTEM DIRECTIVE]\n{ParseMacros(card.SystemPrompt, card.Name, effectiveName, effectiveGender, effectivePronouns)}");
 
         // 2. Concise User Persona (only populated fields)
         if (profile != null)
@@ -78,6 +84,9 @@ public static class SanctuaryPromptBuilder
             if (!string.IsNullOrWhiteSpace(profile.UserName)) userLines.Add($"- Name: {profile.UserName}");
             if (mode == RoleplayModes.DevotedPartner && !string.IsNullOrWhiteSpace(profile.UserNickname))
                 userLines.Add($"- Preferred Nickname: {profile.UserNickname}");
+            if (!string.IsNullOrWhiteSpace(effectiveGender)) userLines.Add($"- Gender: {effectiveGender}");
+            if (!string.IsNullOrWhiteSpace(effectivePronouns))
+                userLines.Add($"- Pronouns: {effectivePronouns} (always use these pronouns and matching gendered terms naturally when referring to {effectiveName})");
             if (!string.IsNullOrWhiteSpace(profile.Hobbies)) userLines.Add($"- Interests: {profile.Hobbies}");
             if (!string.IsNullOrWhiteSpace(profile.FavoriteFoods)) userLines.Add($"- Favorite Foods/Drinks: {profile.FavoriteFoods}");
             if (!string.IsNullOrWhiteSpace(profile.LoveLanguage)) userLines.Add($"- Affection Style: {profile.LoveLanguage}");
@@ -192,9 +201,9 @@ public static class SanctuaryPromptBuilder
         // 10. Depth-Injected Author's Note + Post-History Instructions (spliced close to the bottom of chat history!)
         var depthParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(rpConfig?.AuthorsNote))
-            depthParts.Add($"[AUTHOR'S NOTE — SCENE DIRECTION]\n{ParseMacros(rpConfig.AuthorsNote.Trim(), card.Name, effectiveName)}");
+            depthParts.Add($"[AUTHOR'S NOTE — SCENE DIRECTION]\n{ParseMacros(rpConfig.AuthorsNote.Trim(), card.Name, effectiveName, effectiveGender, effectivePronouns)}");
         if (!string.IsNullOrWhiteSpace(card.PostHistoryInstructions))
-            depthParts.Add($"[CHARACTER GUIDANCE]\n{ParseMacros(card.PostHistoryInstructions.Trim(), card.Name, effectiveName)}");
+            depthParts.Add($"[CHARACTER GUIDANCE]\n{ParseMacros(card.PostHistoryInstructions.Trim(), card.Name, effectiveName, effectiveGender, effectivePronouns)}");
 
         string? depthGuidance = depthParts.Count > 0 ? string.Join("\n\n", depthParts) : null;
         int depth = Math.Clamp(rpConfig?.AuthorsNoteDepth ?? 2, 0, 8);
@@ -211,11 +220,13 @@ public static class SanctuaryPromptBuilder
         _ => "Late Night"
     };
 
-    public static string ParseMacros(string text, string charName, string userName)
+    public static string ParseMacros(string text, string charName, string userName, string userGender = "", string userPronouns = "")
     {
         if (string.IsNullOrEmpty(text)) return "";
         return text
             .Replace("{{char}}", charName, StringComparison.OrdinalIgnoreCase)
-            .Replace("{{user}}", userName, StringComparison.OrdinalIgnoreCase);
+            .Replace("{{user}}", userName, StringComparison.OrdinalIgnoreCase)
+            .Replace("{{user_gender}}", userGender, StringComparison.OrdinalIgnoreCase)
+            .Replace("{{user_pronouns}}", userPronouns, StringComparison.OrdinalIgnoreCase);
     }
 }

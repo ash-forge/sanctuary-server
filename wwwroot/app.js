@@ -1410,6 +1410,13 @@ async function playVoiceText(rawText, btnEl = null, voiceOverride = null) {
             if (data.ok && data.audioUrl) {
                 activeAudioEl = new Audio(data.audioUrl);
                 activeAudioEl.play();
+                if (data.engine && typeof syncVoiceEngineCardUi === 'function') {
+                    if (data.isNeural) {
+                        loadSovereignVoices();
+                    } else if (typeof showToast === 'function') {
+                        showToast(`Playing via ${data.engine} fallback — click Start haven-voice for 24 kHz neural speech.`, 'info', 4000);
+                    }
+                }
                 if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLabel; }
                 return;
             }
@@ -1623,6 +1630,53 @@ async function savePartnerVisualIdentity() {
     }
 }
 
+function syncVoiceEngineCardUi(vInfo) {
+    const badge = document.getElementById('partnerVoiceEngineBadge');
+    const actRow = document.getElementById('partnerVoiceEngineActionRow');
+    if (!badge || !vInfo) return;
+
+    const isNeural = !!vInfo.isNeural;
+    const installed = !!vInfo.installed;
+    const canStart = !!vInfo.canStart;
+    const managed = !!vInfo.managed;
+    const engine = vInfo.engine || 'offline';
+
+    if (isNeural) {
+        badge.textContent = `🟢 ${engine} · 24 kHz Neural`;
+        badge.style.color = '#34d399';
+        badge.style.borderColor = 'rgba(52, 211, 153, 0.45)';
+        if (actRow) {
+            if (managed) {
+                actRow.style.display = 'flex';
+                actRow.innerHTML = `<button class="btn btn-outline" style="padding:5px 11px;font-size:11.5px;" onclick="controlSanctuaryEngine('voice','stop',this,'haven-voice')">⏹ Stop haven-voice</button>`;
+            } else {
+                actRow.style.display = 'none';
+                actRow.innerHTML = '';
+            }
+        }
+    } else if (canStart) {
+        badge.textContent = `🟡 Fallback (${engine}) · haven-voice standby`;
+        badge.style.color = '#fbbf24';
+        badge.style.borderColor = 'rgba(251, 191, 36, 0.45)';
+        if (actRow) {
+            actRow.style.display = 'flex';
+            actRow.innerHTML = `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;width:100%;padding:9px 12px;border-radius:10px;background:rgba(251,191,36,0.08);border:1px solid rgba(251,191,36,0.32);">
+                    <span style="font-size:12px;color:#fde68a;"><strong>haven-voice</strong> (Kokoro-82M 24 kHz Neural) is installed locally and ready to turn on.</span>
+                    <button class="btn btn-primary" style="padding:5px 12px;font-size:12px;" onclick="controlSanctuaryEngine('voice','start',this,'haven-voice')">▶ Start haven-voice</button>
+                </div>`;
+        }
+    } else {
+        badge.textContent = installed ? `🟡 ${engine}` : `⚪ Fallback (${engine})`;
+        badge.style.color = '#94a3b8';
+        badge.style.borderColor = '';
+        if (actRow) {
+            actRow.style.display = 'none';
+            actRow.innerHTML = '';
+        }
+    }
+}
+
 async function loadSovereignVoices() {
     const voiceSel = document.getElementById('partnerVoiceSelect');
     if (!voiceSel) return;
@@ -1630,6 +1684,7 @@ async function loadSovereignVoices() {
         const resp = await fetch('/api/voice/voices');
         if (!resp.ok) return;
         const data = await resp.json();
+        syncVoiceEngineCardUi(data);
         const voices = data.voices || [];
         if (voices.length === 0) return;
 
@@ -1966,6 +2021,75 @@ async function sendGift(giftName) {
     }
 }
 
+const PROFILE_GENDER_PRESETS = [
+    '', 'Male', 'Female', 'Non-Binary', 'Transgender Woman',
+    'Transgender Man', 'Genderfluid', 'Agender', 'Prefer not to say'
+];
+
+const PROFILE_GENDER_DEFAULT_PRONOUNS = {
+    'Male': 'he/him',
+    'Transgender Man': 'he/him',
+    'Female': 'she/her',
+    'Transgender Woman': 'she/her',
+    'Non-Binary': 'they/them',
+    'Genderfluid': 'they/them',
+    'Agender': 'they/them'
+};
+
+function onProfileGenderChange() {
+    const sel = document.getElementById('profGenderSelect');
+    const customEl = document.getElementById('profGenderCustom');
+    const pronounsEl = document.getElementById('profPronouns');
+    if (!sel) return;
+
+    const val = sel.value;
+    if (customEl) {
+        customEl.style.display = val === '__custom__' ? '' : 'none';
+        if (val === '__custom__') customEl.focus();
+    }
+
+    // Auto-suggest matching pronouns when empty or still matching a prior auto-filled preset
+    if (pronounsEl && PROFILE_GENDER_DEFAULT_PRONOUNS[val]) {
+        const cur = pronounsEl.value.trim().toLowerCase();
+        if (!cur || cur === 'he/him' || cur === 'she/her' || cur === 'they/them') {
+            pronounsEl.value = PROFILE_GENDER_DEFAULT_PRONOUNS[val];
+        }
+    } else if (pronounsEl && (val === '' || val === 'Prefer not to say')) {
+        const cur = pronounsEl.value.trim().toLowerCase();
+        if (cur === 'he/him' || cur === 'she/her' || cur === 'they/them') {
+            pronounsEl.value = '';
+        }
+    }
+}
+
+function getSelectedProfileGender() {
+    const sel = document.getElementById('profGenderSelect');
+    const customEl = document.getElementById('profGenderCustom');
+    if (!sel) return '';
+    if (sel.value === '__custom__') return customEl?.value.trim() || '';
+    return sel.value;
+}
+
+function applyProfileGenderToForm(genderVal) {
+    const sel = document.getElementById('profGenderSelect');
+    const customEl = document.getElementById('profGenderCustom');
+    if (!sel) return;
+    const g = (genderVal || '').trim();
+    if (PROFILE_GENDER_PRESETS.includes(g)) {
+        sel.value = g;
+        if (customEl) {
+            customEl.value = '';
+            customEl.style.display = 'none';
+        }
+    } else {
+        sel.value = '__custom__';
+        if (customEl) {
+            customEl.value = g;
+            customEl.style.display = '';
+        }
+    }
+}
+
 async function loadUserProfile() {
     try {
         const resp = await fetch('/api/profile');
@@ -1975,6 +2099,8 @@ async function loadUserProfile() {
         const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
         setVal('profUserName', p.userName);
         setVal('profNickname', p.userNickname);
+        applyProfileGenderToForm(p.gender);
+        setVal('profPronouns', p.pronouns || PROFILE_GENDER_DEFAULT_PRONOUNS[(p.gender || '').trim()] || '');
         setVal('profHobbies', p.hobbies);
         setVal('profFoods', p.favoriteFoods);
         setVal('profLoveLang', p.loveLanguage);
@@ -1988,6 +2114,8 @@ async function saveUserProfile() {
         ...(userProfileCache || { id: 'default_user' }),
         userName: getVal('profUserName') || 'User',
         userNickname: getVal('profNickname') || 'babe',
+        gender: getSelectedProfileGender(),
+        pronouns: getVal('profPronouns'),
         hobbies: getVal('profHobbies'),
         favoriteFoods: getVal('profFoods'),
         loveLanguage: getVal('profLoveLang'),
@@ -2377,6 +2505,9 @@ async function checkHealth() {
                     </div>
                 </div>
             `;
+        }
+        if (data.voice && typeof syncVoiceEngineCardUi === 'function') {
+            syncVoiceEngineCardUi(data.voice);
         }
         if (data.vault) {
             vaultState = data.vault;

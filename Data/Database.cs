@@ -124,30 +124,91 @@ public class Database
     private void EnsureSeedData()
     {
         var existingCards = Vault.Query(r => r.Category == CatCard);
-        if (existingCards.Count > 0) return;
-
-        var defaultCards = BuildSeedCards();
-        var defaultLore = new AI.LorebookEntry
+        if (existingCards.Count == 0)
         {
-            Id = "lore_alison_anatomy",
-            CardId = "alison_card",
-            Keywords = "futa,intersex,anatomy,cock,dick,penis,doing,show,explain,see,pants,naked,touch,masturbat,stroke,body,what"
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .ToList(),
-            Content = "\n\n[ALISON ANATOMICAL REALITY & SCENARIO TRUTH]\n- Alison's Secret Anatomy: Alison was born with futanari / intersex anatomy (a slender feminine woman's body, soft breasts, pretty face, AND a sensitive, fully functional 7-inch cock and testicles alongside a wet female slit).\n- Scene Context: Alison was caught red-handed in her bedroom with her sweatpants down, vigorously stroking her throbbing erect cock.\n- Dialogue & Reaction: When {{user}} asks what she was doing or tells her to explain/show: Alison cannot make up silly excuses like video games or homework. She knows she was caught. She cries, stammers out the truth (*\"I was touching myself... my cock...\"*), and breaks down in raw vulnerability, desperately pleading with {{user}} not to think she is a freak.",
-            Enabled = true
-        };
+            var defaultCards = BuildSeedCards();
+            var expansionLore = StarterCompanionCatalog.BuildExpansionLorebooks();
+            var defaultLore = new AI.LorebookEntry
+            {
+                Id = "lore_alison_anatomy",
+                CardId = "alison_card",
+                Keywords = "futa,intersex,anatomy,cock,dick,penis,doing,show,explain,see,pants,naked,touch,masturbat,stroke,body,what"
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .ToList(),
+                Content = "\n\n[ALISON ANATOMICAL REALITY & SCENARIO TRUTH]\n- Alison's Secret Anatomy: Alison was born with futanari / intersex anatomy (a slender feminine woman's body, soft breasts, pretty face, AND a sensitive, fully functional 7-inch cock and testicles alongside a wet female slit).\n- Scene Context: Alison was caught red-handed in her bedroom with her sweatpants down, vigorously stroking her throbbing erect cock.\n- Dialogue & Reaction: When {{user}} asks what she was doing or tells her to explain/show: Alison cannot make up silly excuses like video games or homework. She knows she was caught. She cries, stammers out the truth (*\"I was touching myself... my cock...\"*), and breaks down in raw vulnerability, desperately pleading with {{user}} not to think she is a freak.",
+                Enabled = true
+            };
+
+            Vault.BatchWrite(batch =>
+            {
+                foreach (var c in defaultCards)
+                {
+                    batch.Upsert(CatCard, c.Id, JsonSerializer.Serialize(c, JsonOpts));
+                }
+                batch.Upsert(CatLorebook, defaultLore.Id, JsonSerializer.Serialize(defaultLore, JsonOpts));
+                foreach (var lore in expansionLore)
+                {
+                    batch.Upsert(CatLorebook, lore.Id, JsonSerializer.Serialize(lore, JsonOpts));
+                }
+                batch.Upsert(CatSetting, StarterCompanionCatalog.CurrentSeedPackSettingKey, "1");
+                batch.Add("CORE_IDENTITY", "global::Sanctuary Sovereignty Axiom",
+                    "Project Sanctuary runs 100% locally on the user's hardware backed by the 64-bit HAVENMEM (.hmb) binary vault with zero cloud telemetry or third-party data harvesting.",
+                    computeVector: true);
+            });
+            return;
+        }
+
+        // One-time non-destructive upgrade backfill for existing vaults:
+        // 1) Backfill bundled portraits ONLY on starter cards still missing a custom avatar.
+        // 2) Add any Wave 1 + Wave 2 expansion companions not already present by Id or Name.
+        // 3) Record migration key so companions deleted later by the user stay deleted.
+        var applied = Vault.FindFirst(r => r.Category == CatSetting && r.ConceptName == StarterCompanionCatalog.CurrentSeedPackSettingKey);
+        if (applied?.TextContent == "1") return;
+
+        var parsedExisting = existingCards
+            .Select(r => TryDeserialize<Models.CharacterCard>(r.TextContent))
+            .Where(c => c != null)
+            .Cast<Models.CharacterCard>()
+            .ToList();
+
+        var existingIds = new HashSet<string>(parsedExisting.Select(c => c.Id), StringComparer.OrdinalIgnoreCase);
+        var existingNames = new HashSet<string>(parsedExisting.Select(c => (c.Name ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
+
+        var cardsToUpsert = new List<Models.CharacterCard>();
+        foreach (var c in parsedExisting)
+        {
+            if (StarterCompanionCatalog.BundledAvatarPaths.TryGetValue(c.Id, out var bundledAvatar) &&
+                (string.IsNullOrWhiteSpace(c.AvatarPath) || c.AvatarPath.EndsWith("default_avatar.png", StringComparison.OrdinalIgnoreCase)))
+            {
+                c.AvatarPath = bundledAvatar;
+                cardsToUpsert.Add(c);
+            }
+        }
+
+        var addedExpansionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var exp in StarterCompanionCatalog.BuildExpansionCards())
+        {
+            if (existingIds.Contains(exp.Id) || existingNames.Contains((exp.Name ?? "").Trim()))
+                continue;
+            cardsToUpsert.Add(exp);
+            addedExpansionIds.Add(exp.Id);
+        }
+
+        var loreToUpsert = StarterCompanionCatalog.BuildExpansionLorebooks()
+            .Where(l => addedExpansionIds.Contains(l.CardId))
+            .ToList();
 
         Vault.BatchWrite(batch =>
         {
-            foreach (var c in defaultCards)
+            foreach (var c in cardsToUpsert)
             {
                 batch.Upsert(CatCard, c.Id, JsonSerializer.Serialize(c, JsonOpts));
             }
-            batch.Upsert(CatLorebook, defaultLore.Id, JsonSerializer.Serialize(defaultLore, JsonOpts));
-            batch.Add("CORE_IDENTITY", "global::Sanctuary Sovereignty Axiom",
-                "Project Sanctuary runs 100% locally on the user's hardware backed by the 64-bit HAVENMEM (.hmb) binary vault with zero cloud telemetry or third-party data harvesting.",
-                computeVector: true);
+            foreach (var lore in loreToUpsert)
+            {
+                batch.Upsert(CatLorebook, lore.Id, JsonSerializer.Serialize(lore, JsonOpts));
+            }
+            batch.Upsert(CatSetting, StarterCompanionCatalog.CurrentSeedPackSettingKey, "1");
         });
     }
 
@@ -462,6 +523,8 @@ public class Database
                     ["id"] = p?.Id,
                     ["user_name"] = p?.UserName,
                     ["user_nickname"] = p?.UserNickname,
+                    ["gender"] = p?.Gender,
+                    ["pronouns"] = p?.Pronouns,
                     ["hobbies"] = p?.Hobbies
                 };
             }),
@@ -1420,8 +1483,10 @@ public class Database
         return Task.FromResult(list);
     }
 
-    private static List<Models.CharacterCard> BuildSeedCards() => new()
+    private static List<Models.CharacterCard> BuildSeedCards()
     {
+        var cards = new List<Models.CharacterCard>
+        {
         new Models.CharacterCard
         {
             Id = "alison_card", Name = "Alison", Tagline = "Your flustered 22-year-old secret roommate",
@@ -1552,5 +1617,15 @@ public class Database
             VisualAnchor = "2girls, twins, kitsune sisters, fox ears, fox tails, white hair, shrine maiden outfits, beautiful faces, photorealistic, masterpiece",
             VoiceModel = "af_bella"
         }
-    };
+        };
+
+        foreach (var card in cards)
+        {
+            if (StarterCompanionCatalog.BundledAvatarPaths.TryGetValue(card.Id, out var bundledAvatar))
+                card.AvatarPath = bundledAvatar;
+        }
+
+        cards.AddRange(StarterCompanionCatalog.BuildExpansionCards());
+        return cards;
+    }
 }

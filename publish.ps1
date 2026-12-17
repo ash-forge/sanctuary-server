@@ -7,7 +7,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "2.1.0",
+    [string]$Version = "2.2.0",
     [string]$OutRoot = "dist"
 )
 
@@ -20,17 +20,24 @@ function Info($m) { Write-Host "[sanctuary-publish] $m" -ForegroundColor Cyan }
 function Ok($m)   { Write-Host "[sanctuary-publish] $m" -ForegroundColor Green }
 
 function Sanitize-Stage([string]$stageDir) {
-    # Remove debug symbols & unneeded metadata
-    Get-ChildItem -Path $stageDir -Include "*.pdb","*.deps.json","*.runtimeconfig.json","web.config" -Recurse -ErrorAction SilentlyContinue |
+    # Remove debug symbols, database/vault files & unneeded metadata
+    Get-ChildItem -Path $stageDir -Include "*.pdb","*.deps.json","*.runtimeconfig.json","web.config","*.hmb","*.hmb.tmp","*.db","*.db-wal","*.db-shm" -Recurse -ErrorAction SilentlyContinue |
         Remove-Item -Force -ErrorAction SilentlyContinue
 
-    # Guarantee zero private uploads or legacy APKs ever enter a release package
+    # Guarantee zero private uploads, user-uploaded avatars, or legacy APKs ever enter a release package
     $uploadsDir = Join-Path $stageDir "wwwroot\uploads"
     if (Test-Path $uploadsDir) {
         Remove-Item -Path $uploadsDir -Recurse -Force
     }
     New-Item -ItemType Directory -Force -Path $uploadsDir | Out-Null
     Set-Content -Path (Join-Path $uploadsDir ".gitkeep") -Value "" -Encoding ASCII
+
+    $avatarsDir = Join-Path $stageDir "wwwroot\avatars"
+    if (Test-Path $avatarsDir) {
+        Remove-Item -Path $avatarsDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $avatarsDir | Out-Null
+    Set-Content -Path (Join-Path $avatarsDir ".gitkeep") -Value "" -Encoding ASCII
 
     $legacyApk = Join-Path $stageDir "wwwroot\sanctuary-mobile.apk"
     if (Test-Path $legacyApk) { Remove-Item -Force $legacyApk }

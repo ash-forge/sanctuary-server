@@ -14,6 +14,10 @@ wwwroot/uploads/*.jpeg
 wwwroot/uploads/*.wav
 wwwroot/uploads/*.mp3
 !wwwroot/uploads/.gitkeep
+wwwroot/avatars/*.png
+wwwroot/avatars/*.jpg
+wwwroot/avatars/*.jpeg
+!wwwroot/avatars/.gitkeep
 .vs/
 .vscode/
 *.user

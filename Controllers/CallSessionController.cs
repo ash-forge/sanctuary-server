@@ -46,7 +46,19 @@ public class CallSessionController : ControllerBase
         var card = await _db.GetCard(cardId);
         var userProfile = await _db.GetUserProfile();
 
-        var systemPrompt = $"You are {card?.Name ?? "Riley"}, talking to {userProfile.UserName} on a phone call. Keep replies brief, natural, warm, and conversational.";
+        var effectiveGender = !string.IsNullOrWhiteSpace(userProfile.Gender)
+            && !userProfile.Gender.Trim().Equals("Prefer not to say", StringComparison.OrdinalIgnoreCase)
+            ? userProfile.Gender.Trim() : "";
+        var effectivePronouns = userProfile.ResolveEffectivePronouns();
+        var identityHint = (effectiveGender, effectivePronouns) switch
+        {
+            ({ Length: > 0 }, { Length: > 0 }) => $" ({effectiveGender}, pronouns: {effectivePronouns})",
+            ({ Length: > 0 }, _) => $" ({effectiveGender})",
+            (_, { Length: > 0 }) => $" (pronouns: {effectivePronouns})",
+            _ => ""
+        };
+
+        var systemPrompt = $"You are {card?.Name ?? "Riley"}, talking to {userProfile.UserName}{identityHint} on a phone call. Keep replies brief, natural, warm, and conversational.";
         var reply = await _ai.GenerateResponseAsync(systemPrompt, dto.UserSpeech);
 
         // Strip action asterisks for voice output

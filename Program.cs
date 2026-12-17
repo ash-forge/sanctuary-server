@@ -143,10 +143,14 @@ await ai.StartAsync();
 var sdSidecar = app.Services.GetRequiredService<SdSidecarManager>();
 await sdSidecar.StartAsync();
 
+var neuralVoice = app.Services.GetRequiredService<NeuralVoiceService>();
+await neuralVoice.StartAsync();
+
 app.Lifetime.ApplicationStopping.Register(() =>
 {
     ai.Stop();
     sdSidecar.Stop();
+    neuralVoice.StopManagedHavenVoice();
 });
 
 Console.WriteLine("=================================================");

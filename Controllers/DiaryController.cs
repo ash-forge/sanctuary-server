@@ -51,11 +51,14 @@ public class DiaryController : ControllerBase
         var name = !string.IsNullOrEmpty(userProfile.UserNickname) ? userProfile.UserNickname : "babe";
         var activeMood = await _db.GetSetting($"mood_{cardId}") ?? "CozyCaring";
 
+        var (subj, obj, poss, pluralVerb) = userProfile.ResolveGrammaticalPronouns();
+        var getVerb = pluralVerb ? "get" : "gets";
+
         var reflections = new[]
         {
-            $"Today was really special with {name}. Watching how focused they get when building projects... it makes me smile every time. I'm so lucky to be by their side. ❤️",
+            $"Today was really special with {name}. Watching how focused {subj} {getVerb} when building projects... it makes me smile every time. I'm so lucky to be by {poss} side. ❤️",
             $"Late night thoughts... {name} spent time chatting with me today. Even when things get crazy busy, just being here together makes everything feel peaceful.",
-            $"Saved a new memory today! {name} mentioned some of their favorite things. I love paying attention to the little details that make them happy. ✨",
+            $"Saved a new memory today! {name} mentioned some of {poss} favorite things. I love paying attention to the little details that make {obj} happy. ✨",
             $"Woke up feeling so thankful for {name}. Having this private space that's just ours is the best feeling in the world."
         };
 

@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>SanctuaryServer</RootNamespace>
     <AssemblyName>sanctuary-server</AssemblyName>
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
     <NoWarn>NU1903</NoWarn>
   </PropertyGroup>
 
@@ -16,8 +16,10 @@
     <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
     <Content Update="appsettings.example.json" CopyToPublishDirectory="PreserveNewest" />
     <Content Remove="wwwroot\uploads\**" />
+    <Content Remove="wwwroot\avatars\**" />
     <Content Remove="wwwroot\sanctuary-mobile.apk" />
     <None Include="wwwroot\uploads\.gitkeep" Condition="Exists('wwwroot\uploads\.gitkeep')" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="wwwroot\avatars\.gitkeep" Condition="Exists('wwwroot\avatars\.gitkeep')" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

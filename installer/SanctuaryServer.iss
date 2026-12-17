@@ -5,7 +5,7 @@
 ;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=2.1.0 /DStageDir=..\dist\win-x64 /DOutDir=..\dist installer\SanctuaryServer.iss
 
 #ifndef AppVersion
-  #define AppVersion "2.1.0"
+  #define AppVersion "2.2.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\dist\win-x64"
@@ -65,6 +65,7 @@ Source: "{#StageDir}\wwwroot\*"; DestDir: "{app}\wwwroot"; Flags: ignoreversion 
 
 [Dirs]
 Name: "{app}\wwwroot\uploads"; Flags: uninsneveruninstall
+Name: "{app}\wwwroot\avatars"; Flags: uninsneveruninstall
 
 [Icons]
 Name: "{group}\Project Sanctuary Server (Open Web UI)"; Filename: "{app}\sanctuary-server.exe"; Parameters: "--open"; WorkingDir: "{app}"; Comment: "Start Sanctuary Server and open http://127.0.0.1:5200"

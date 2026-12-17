@@ -25,6 +25,7 @@ public sealed record VoiceDiagnostics(
     bool IsNeural = false,
     string? BinaryPath = null);
 public sealed record SovereignVoiceInfo(string Id, string Name, string Engine);
+public sealed record VoiceSynthesizeResult(string AudioUrl, string Engine, bool IsNeural);
 
 public class NeuralVoiceService
 {
@@ -35,6 +36,8 @@ public class NeuralVoiceService
     private readonly HttpClient _probeHttp = new() { Timeout = TimeSpan.FromSeconds(2) };
     private readonly SemaphoreSlim _voiceLaunchGate = new(1, 1);
     private Process? _onDemandVoiceProcess;
+    private DateTime _lastAutoLaunchAttemptUtc = DateTime.MinValue;
+    private volatile bool _userStoppedVoice;
 
     private readonly string _uploadsDir;
     private readonly int _havenVoicePort;
@@ -143,11 +146,26 @@ public class NeuralVoiceService
         catch { return false; }
     }
 
+    public async Task StartAsync(CancellationToken ct = default)
+    {
+        var autoStart = _config.GetValue<bool>("Sanctuary:AutoStartVoice", true);
+        if (!autoStart) return;
+        if (await IsHavenVoiceHealthyAsync(ct)) return;
+
+        var binPath = FindHavenVoiceBinary();
+        if (string.IsNullOrEmpty(binPath)) return;
+
+        Console.WriteLine($"[neural-voice] Auto-starting bare-metal haven-voice-server ({binPath}) on {_havenVoiceUrl}...");
+        var res = await StartHavenVoiceOnDemandAsync(ct);
+        Console.WriteLine($"[neural-voice] Startup result: {res.Message}");
+    }
+
     public async Task<SanctuaryEngineActionResult> StartHavenVoiceOnDemandAsync(CancellationToken ct = default)
     {
         await _voiceLaunchGate.WaitAsync(ct);
         try
         {
+            _userStoppedVoice = false;
             var binPath = FindHavenVoiceBinary();
             if (await IsHavenVoiceHealthyAsync(ct))
             {
@@ -246,6 +264,7 @@ public class NeuralVoiceService
 
     public SanctuaryEngineActionResult StopManagedHavenVoice()
     {
+        _userStoppedVoice = true;
         var binPath = FindHavenVoiceBinary();
         if (!IsManagedVoiceRunning)
         {
@@ -325,15 +344,15 @@ public class NeuralVoiceService
             return new VoiceDiagnostics(true, "haven-voice", true, _havenVoiceUrl, installed, managed, IsNeural: true, BinaryPath: binPath);
 
         var vfTask = ProbeUrlAsync($"{_vocalForgeUrl}/api/health", _vocalForgeApiKey, ct);
-        var havenTask = ProbeUrlAsync($"{_havenServerUrl}/api/voice/status", _havenApiKey, ct);
+        var havenNeuralTask = ProbeHavenServerNeuralAsync(ct);
         var localHealthTask = ProbeUrlAsync($"{_localTtsUrl}/health", null, ct);
         var localVoicesTask = ProbeUrlAsync($"{_localTtsUrl}/v1/audio/voices", null, ct);
-        await Task.WhenAll(vfTask, havenTask, localHealthTask, localVoicesTask);
+        await Task.WhenAll(vfTask, havenNeuralTask, localHealthTask, localVoicesTask);
 
         if (vfTask.Result)
             return new VoiceDiagnostics(true, "vocal-forge", true, _vocalForgeUrl, installed, managed, IsNeural: true, BinaryPath: binPath);
 
-        if (havenTask.Result)
+        if (havenNeuralTask.Result)
             return new VoiceDiagnostics(true, "haven-server-voice", true, _havenServerUrl, installed, managed, IsNeural: true, BinaryPath: binPath);
 
         if (localHealthTask.Result || localVoicesTask.Result)
@@ -387,6 +406,12 @@ public class NeuralVoiceService
 
     public async Task<string?> SynthesizeSpeechAsync(string text, string? voiceId = null, string? cardId = null, CancellationToken ct = default)
     {
+        var detailed = await SynthesizeSpeechDetailedAsync(text, voiceId, cardId, ct);
+        return detailed?.AudioUrl;
+    }
+
+    public async Task<VoiceSynthesizeResult?> SynthesizeSpeechDetailedAsync(string text, string? voiceId = null, string? cardId = null, CancellationToken ct = default)
+    {
         var cleaned = CleanSpokenDialogue(text);
         if (string.IsNullOrWhiteSpace(cleaned)) return null;
 
@@ -394,25 +419,68 @@ public class NeuralVoiceService
 
         // 1. Priority 1: Bare-metal ISO C++20 haven-voice (:11440) — Kokoro-82M 24 kHz neural speech + Vocal Forge blends
         var hvUrl = await TryOpenAiTtsEndpointAsync(_havenVoiceUrl, _havenVoiceApiKey, "kokoro-82m", cleaned, selectedVoice, ct);
-        if (hvUrl != null) return hvUrl;
+        if (hvUrl != null) return new VoiceSynthesizeResult(hvUrl, "haven-voice", IsNeural: true);
+
+        // 1b. If haven-voice binary is installed locally and wasn't manually stopped, wake it up on demand instead of falling back to robotic SAPI!
+        if (!_userStoppedVoice &&
+            !string.IsNullOrEmpty(FindHavenVoiceBinary()) &&
+            (DateTime.UtcNow - _lastAutoLaunchAttemptUtc) > TimeSpan.FromSeconds(60))
+        {
+            _lastAutoLaunchAttemptUtc = DateTime.UtcNow;
+            var launch = await StartHavenVoiceOnDemandAsync(ct);
+            if (launch.Online)
+            {
+                var wokenUrl = await TryOpenAiTtsEndpointAsync(_havenVoiceUrl, _havenVoiceApiKey, "kokoro-82m", cleaned, selectedVoice, ct);
+                if (wokenUrl != null) return new VoiceSynthesizeResult(wokenUrl, "haven-voice", IsNeural: true);
+            }
+        }
 
         // 2. Priority 2: Native Ash Forge Vocal Forge (:18940)
         var vfUrl = await TryOpenAiTtsEndpointAsync(_vocalForgeUrl, _vocalForgeApiKey, "vocal-forge", cleaned, selectedVoice, ct);
-        if (vfUrl != null) return vfUrl;
+        if (vfUrl != null) return new VoiceSynthesizeResult(vfUrl, "vocal-forge", IsNeural: true);
 
-        // 3. Priority 3: Haven Server CS offline voice bridge (:18799)
-        var havenUrl = await TryHavenVoiceTtsAsync(cleaned, selectedVoice, ct);
-        if (havenUrl != null) return havenUrl;
+        // 3. Priority 3: Haven Server CS offline neural voice bridge (:18799) — ONLY when it is actually running a neural TTS engine (not SAPI)
+        if (await ProbeHavenServerNeuralAsync(ct))
+        {
+            var havenUrl = await TryHavenVoiceTtsAsync(cleaned, selectedVoice, ct);
+            if (havenUrl != null) return new VoiceSynthesizeResult(havenUrl, "haven-server-voice", IsNeural: true);
+        }
 
         // 4. Priority 4: Local OpenAI-compatible HTTP TTS (:8880)
         var localHttpUrl = await TryOpenAiTtsEndpointAsync(_localTtsUrl, null, "kokoro", cleaned, selectedVoice, ct);
-        if (localHttpUrl != null) return localHttpUrl;
+        if (localHttpUrl != null) return new VoiceSynthesizeResult(localHttpUrl, "local-openai-tts", IsNeural: true);
 
         // 5. Priority 5: Local offline Windows SAPI fallback (100% on-device, zero Python)
         if (OperatingSystem.IsWindows())
-            return await TryLocalWindowsSapiAsync(cleaned, ct);
+        {
+            var sapiUrl = await TryLocalWindowsSapiAsync(cleaned, ct);
+            if (sapiUrl != null) return new VoiceSynthesizeResult(sapiUrl, "local-windows-sapi", IsNeural: false);
+        }
 
         return null;
+    }
+
+    private async Task<bool> ProbeHavenServerNeuralAsync(CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_havenServerUrl)) return false;
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(650);
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{_havenServerUrl}/api/voice/status");
+            if (!string.IsNullOrWhiteSpace(_havenApiKey))
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _havenApiKey);
+            using var resp = await _probeHttp.SendAsync(req, cts.Token);
+            if (!resp.IsSuccessStatusCode) return false;
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cts.Token));
+            if (doc.RootElement.TryGetProperty("tts_engine", out var engEl) && engEl.ValueKind == JsonValueKind.String)
+            {
+                var eng = (engEl.GetString() ?? "").Trim().ToLowerInvariant();
+                return eng is "haven_voice" or "vocal_forge" or "piper" or "http_tts";
+            }
+            return false;
+        }
+        catch { return false; }
     }
 
     private static string CleanSpokenDialogue(string text)

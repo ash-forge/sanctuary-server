@@ -68,10 +68,10 @@ public class GroupChatController : ControllerBase
         var otherMembers = string.Join(", ", memberCards.Select(c => c.Name));
 
         // Multi-companion turn-taking generation
+        var userProfile = await _db.GetUserProfile();
         foreach (var card in memberCards)
         {
-            var userProfile = await _db.GetUserProfile();
-            var systemPrompt = SanctuaryPromptBuilder.BuildSystemPrompt(card, userProfile.UserName) +
+            var systemPrompt = SanctuaryPromptBuilder.BuildSystemPrompt(card, userProfile.UserName, profile: userProfile) +
                 $"\n\n[SHARED GROUP LOUNGE SCENARIO]\nYou are currently in a shared room with {userProfile.UserName} and your fellow companions: {otherMembers}. React naturally to both {userProfile.UserName} and the other companions in the room.";
             
             var reply = await _ai.GenerateResponseAsync(systemPrompt, req.Message);

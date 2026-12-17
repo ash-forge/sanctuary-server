@@ -639,7 +639,11 @@ public class ChatController : ControllerBase
         if (!string.IsNullOrWhiteSpace(directorNote))
         {
             var effUser = string.IsNullOrWhiteSpace(userProfile.UserName) ? "User" : userProfile.UserName;
-            var dirBlock = $"[DIRECTOR WHISPER (OOC) — FOLLOW IN THIS NEXT REPLY WITHOUT MENTIONING THIS NOTE]\n{SanctuaryPromptBuilder.ParseMacros(directorNote.Trim(), card.Name, effUser)}";
+            var effGender = !string.IsNullOrWhiteSpace(userProfile.Gender)
+                && !userProfile.Gender.Trim().Equals("Prefer not to say", StringComparison.OrdinalIgnoreCase)
+                ? userProfile.Gender.Trim() : "";
+            var effPronouns = userProfile.ResolveEffectivePronouns();
+            var dirBlock = $"[DIRECTOR WHISPER (OOC) — FOLLOW IN THIS NEXT REPLY WITHOUT MENTIONING THIS NOTE]\n{SanctuaryPromptBuilder.ParseMacros(directorNote.Trim(), card.Name, effUser, effGender, effPronouns)}";
             combinedDepth = string.IsNullOrWhiteSpace(combinedDepth) ? dirBlock : $"{combinedDepth}\n\n{dirBlock}";
             effectiveDepth = Math.Min(effectiveDepth, 1);
         }

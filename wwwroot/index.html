@@ -494,8 +494,12 @@
 
                     <!-- Offline Voice Selector -->
                     <div class="panel-card">
-                        <div class="panel-title">🎙️ Offline Neural Voice</div>
-                        <p class="panel-sub">Synthesized 100% locally via Vocal Forge / Kokoro / offline SAPI — zero cloud TTS calls:</p>
+                        <div class="panel-title">
+                            <span>🎙️ Offline Neural Voice</span>
+                            <span id="partnerVoiceEngineBadge" class="source-pill">Checking voice engine…</span>
+                        </div>
+                        <p class="panel-sub">Synthesized 100% locally via bare-metal <code>haven-voice</code> (Kokoro-82M 24 kHz Neural C++20) or Vocal Forge — zero cloud TTS calls:</p>
+                        <div id="partnerVoiceEngineActionRow" style="display:none; margin-bottom:10px;"></div>
                         <div class="input-row">
                             <select id="partnerVoiceSelect" class="field-select" style="flex: 1 1 220px;">
                                 <option value="af_heart">Heart — Warm &amp; Loving Female</option>
@@ -590,6 +594,34 @@
                             <div class="field-group">
                                 <label>Pet Name / Nickname</label>
                                 <input type="text" id="profNickname" class="field-input" placeholder="e.g. babe, love" />
+                            </div>
+                            <div class="field-group">
+                                <label>Your Gender</label>
+                                <select id="profGenderSelect" class="field-select" onchange="onProfileGenderChange()">
+                                    <option value="">Not specified</option>
+                                    <option value="Male">Male</option>
+                                    <option value="Female">Female</option>
+                                    <option value="Non-Binary">Non-Binary</option>
+                                    <option value="Transgender Woman">Transgender Woman</option>
+                                    <option value="Transgender Man">Transgender Man</option>
+                                    <option value="Genderfluid">Genderfluid</option>
+                                    <option value="Agender">Agender</option>
+                                    <option value="Prefer not to say">Prefer not to say</option>
+                                    <option value="__custom__">Custom...</option>
+                                </select>
+                                <input type="text" id="profGenderCustom" class="field-input" style="display: none; margin-top: 6px;" placeholder="Enter your gender identity..." />
+                            </div>
+                            <div class="field-group">
+                                <label>Your Pronouns</label>
+                                <input type="text" id="profPronouns" class="field-input" list="profPronounsList" placeholder="e.g. he/him, she/her, they/them" />
+                                <datalist id="profPronounsList">
+                                    <option value="he/him"></option>
+                                    <option value="she/her"></option>
+                                    <option value="they/them"></option>
+                                    <option value="he/they"></option>
+                                    <option value="she/they"></option>
+                                    <option value="any pronouns"></option>
+                                </datalist>
                             </div>
                             <div class="field-group">
                                 <label>Hobbies &amp; Interests</label>
