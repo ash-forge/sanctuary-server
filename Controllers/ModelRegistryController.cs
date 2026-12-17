@@ -12,6 +12,7 @@ namespace SanctuaryServer.Controllers;
 
 public record ModelItem(string Name, string Path, long SizeBytes, bool IsActive, string Source);
 public record SelectModelRequest(string ModelPath);
+public record DownloadModelRequest(string Url, string? Category = "llm", string? FileName = null);
 
 [ApiController]
 [Route("api/models")]
@@ -172,5 +173,64 @@ public class ModelRegistryController : ControllerBase
         };
 
         return result.Ok ? Ok(payload) : StatusCode(502, payload);
+    }
+
+    // ── Sovereign Model Hub (huggingface.co/haven-ai-companion & ssfdre38) ──
+
+    [HttpGet("catalog")]
+    public async Task<IActionResult> GetCatalog([FromQuery] bool live = true, [FromQuery] bool refresh = false, CancellationToken ct = default)
+    {
+        var (models, syncedLive) = await ModelDownloaderEngine.GetSovereignCatalogAsync(live, refresh, ct);
+        return Ok(new
+        {
+            ok = true,
+            syncedLive,
+            count = models.Count,
+            sources = new[]
+            {
+                "https://huggingface.co/haven-ai-companion/models",
+                "https://huggingface.co/ssfdre38"
+            },
+            directories = new
+            {
+                llm = ModelDownloaderEngine.GetPrimaryDirectoryForCategory("llm"),
+                diffusion = ModelDownloaderEngine.GetPrimaryDirectoryForCategory("diffusion"),
+                lora = ModelDownloaderEngine.GetPrimaryDirectoryForCategory("lora")
+            },
+            models
+        });
+    }
+
+    [HttpPost("download")]
+    public async Task<IActionResult> StartDownload([FromBody] DownloadModelRequest req)
+    {
+        if (req == null || string.IsNullOrWhiteSpace(req.Url))
+            return BadRequest(new { ok = false, error = "Download URL is required." });
+
+        var (ok, job, err) = await ModelDownloaderEngine.StartBackgroundDownloadAsync(
+            req.Url,
+            req.Category ?? "llm",
+            req.FileName);
+
+        if (!ok || job == null)
+            return BadRequest(new { ok = false, error = err ?? "Failed to start model download." });
+
+        return Ok(new { ok = true, job });
+    }
+
+    [HttpGet("downloads")]
+    public IActionResult ListDownloads()
+    {
+        var jobs = ModelDownloaderEngine.ListDownloadJobs();
+        return Ok(new { ok = true, count = jobs.Count, jobs });
+    }
+
+    [HttpPost("downloads/{jobId}/cancel")]
+    public IActionResult CancelDownload(string jobId)
+    {
+        var cancelled = ModelDownloaderEngine.CancelDownloadJob(jobId);
+        return cancelled
+            ? Ok(new { ok = true, message = "Download cancelled." })
+            : NotFound(new { ok = false, error = "Active download job not found." });
     }
 }

@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 # Copyright (C) 2026 Daniel Elliott / Barrer Software. All rights reserved.
 <#
 .SYNOPSIS
@@ -7,8 +7,11 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "2.2.0",
-    [string]$OutRoot = "dist"
+    [string]$Version = "2.3.0",
+    [string]$OutRoot = "dist",
+    [string]$HavenCppDir = "C:\Users\admin\source\haven-cpp",
+    [string]$HavenDiffDir = "C:\Users\admin\source\haven-diffusion-cpp",
+    [string]$HavenVoiceDir = "C:\Users\admin\source\haven-voice-cpp"
 )
 
 $ErrorActionPreference = "Stop"
@@ -49,6 +52,46 @@ function Sanitize-Stage([string]$stageDir) {
     Copy-Item -Force (Join-Path $RepoRoot "README.md") (Join-Path $stageDir "README.md")
 }
 
+function Stage-WindowsEngines([string]$stageDir) {
+    $binDir = Join-Path $stageDir "bin"
+    New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+
+    $engines = @(
+        @{ Name = "haven-server.exe (haven-cpp)"; Path = (Join-Path $HavenCppDir "build\haven-server.exe") },
+        @{ Name = "haven-diff-server.exe (haven-diffusion)"; Path = (Join-Path $HavenDiffDir "build\haven-diff-server.exe") },
+        @{ Name = "haven-voice-server.exe (haven-voice)"; Path = (Join-Path $HavenVoiceDir "build\haven-voice-server.exe") }
+    )
+    foreach ($eng in $engines) {
+        if (Test-Path $eng.Path) {
+            Copy-Item -Force $eng.Path $binDir
+            Info "Bundled $($eng.Name) ($((Get-Item $eng.Path).Length) bytes)"
+        } else {
+            Write-Warning "Engine binary not found (skipping): $($eng.Path)"
+        }
+    }
+
+    # Bundle required LLVM-MinGW UCRT runtime DLLs so clean Windows PCs need zero runtime installs
+    foreach ($dll in @("libc++.dll", "libunwind.dll", "libomp.dll")) {
+        $srcDll = ($env:PATH -split ';') | ForEach-Object { if ($_) { Join-Path $_ $dll } } | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if ($srcDll) {
+            Copy-Item -Force $srcDll $binDir
+            Info "Bundled runtime DLL: $dll ($((Get-Item $srcDll).Length) bytes)"
+        } else {
+            Write-Warning "LLVM-MinGW runtime DLL not found in PATH: $dll"
+        }
+    }
+}
+
+function Assert-CleanStage([string]$stageDir) {
+    $forbidden = Get-ChildItem -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue | Where-Object {
+        ($_.Name -match '\.(hmb|hmb\.tmp|db|db-wal|db-shm|sqlite)$') -or
+        ($_.FullName -match 'wwwroot\\(uploads|avatars)\\' -and $_.Name -ne '.gitkeep')
+    }
+    if ($forbidden) {
+        throw "PRIVACY GATE FAILED — forbidden local/private files in ${stageDir}: $($forbidden.FullName -join ', ')"
+    }
+}
+
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 # 1. Windows self-contained single-file build (win-x64)
@@ -61,6 +104,8 @@ dotnet publish $Csproj `
     -o $winOut --nologo
 if ($LASTEXITCODE -ne 0) { throw "win-x64 publish failed" }
 Sanitize-Stage $winOut
+Stage-WindowsEngines $winOut
+Assert-CleanStage $winOut
 
 # 2. Linux self-contained single-file build (linux-x64)
 $linOut = Join-Path $OutDir "linux-x64"
@@ -72,6 +117,7 @@ dotnet publish $Csproj `
     -o $linOut --nologo
 if ($LASTEXITCODE -ne 0) { throw "linux-x64 publish failed" }
 Sanitize-Stage $linOut
+Assert-CleanStage $linOut
 
 # 3. Package Windows zip
 $winZip = Join-Path $OutDir "SanctuaryServer-v$Version-win-x64.zip"

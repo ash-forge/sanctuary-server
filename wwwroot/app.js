@@ -199,7 +199,7 @@ function switchTab(tab) {
     if (tab === 'partner') loadPartnerWorkspace();
     if (tab === 'matrix' && !matrixData) loadFantasyMatrix();
     if (tab === 'loras') loadInstalledLoras();
-    if (tab === 'settings') { checkHealth(); loadLocalLlmModels(); }
+    if (tab === 'settings') { checkHealth(); loadLocalLlmModels(); loadSovereignModelHub(false); pollModelDownloads(); }
 }
 
 function openQuickCreate() {
@@ -3067,4 +3067,234 @@ function escapeHtml(str) {
 function escapeAttr(str) {
     if (str === null || str === undefined) return '';
     return String(str).replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/\n/g, ' ');
+}
+
+// ── Sovereign Model Hub (huggingface.co/haven-ai-companion & ssfdre38) ─────
+let cachedHubCatalog = [];
+let hubCategoryFilter = 'all';
+let hubDownloadPollTimer = null;
+const hubCompletedJobIds = new Set();
+
+function formatBytesHuman(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return 'Unknown size';
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+    return n + ' B';
+}
+
+function openModelHubForCategory(cat) {
+    switchTab('settings');
+    setHubCategory(cat || 'all');
+    setTimeout(() => {
+        document.getElementById('sovereignModelHubCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+}
+
+function setHubCategory(cat) {
+    hubCategoryFilter = cat || 'all';
+    document.querySelectorAll('.hub-cat-btn').forEach(btn => {
+        const active = btn.dataset.hubCat === hubCategoryFilter;
+        btn.classList.toggle('btn-primary', active);
+        btn.classList.toggle('btn-outline', !active);
+    });
+    renderSovereignModelHub();
+}
+
+async function loadSovereignModelHub(forceRefresh = false) {
+    const badge = document.getElementById('hubModelCountBadge');
+    const grid = document.getElementById('hubCatalogGrid');
+    if (!grid) return;
+    if (forceRefresh && badge) badge.textContent = 'Syncing HF…';
+
+    try {
+        const url = `/api/models/catalog?live=true${forceRefresh ? '&refresh=true' : ''}`;
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        cachedHubCatalog = data.models || [];
+        if (badge) {
+            const liveTag = data.syncedLive ? ' · HF Live' : ' · Curated';
+            badge.textContent = `${cachedHubCatalog.length} models${liveTag}`;
+        }
+        renderSovereignModelHub();
+    } catch (e) {
+        if (badge) badge.textContent = 'Offline';
+        grid.innerHTML = `<div style="color:#fda4af;font-size:12.5px;">Could not load model catalog: ${escapeHtml(e.message)}</div>`;
+    }
+}
+
+function renderSovereignModelHub() {
+    const grid = document.getElementById('hubCatalogGrid');
+    if (!grid) return;
+    const q = (document.getElementById('hubSearchInput')?.value || '').trim().toLowerCase();
+
+    const items = cachedHubCatalog.filter(m => {
+        if (hubCategoryFilter !== 'all' && m.category !== hubCategoryFilter) return false;
+        if (!q) return true;
+        return (m.name || '').toLowerCase().includes(q) ||
+               (m.fileName || '').toLowerCase().includes(q) ||
+               (m.repo || '').toLowerCase().includes(q) ||
+               (m.description || '').toLowerCase().includes(q);
+    });
+
+    if (items.length === 0) {
+        grid.innerHTML = '<div style="color:var(--text-muted);font-size:12.5px;padding:12px;">No matching models in this category.</div>';
+        return;
+    }
+
+    grid.innerHTML = '';
+    items.forEach(m => {
+        const catIcon = m.category === 'diffusion' ? '🎨' : (m.category === 'lora' ? '✨' : '🤖');
+        const card = document.createElement('div');
+        card.style.cssText = 'padding:12px;border-radius:12px;background:rgba(15,23,42,0.62);border:1px solid rgba(148,163,184,0.16);display:flex;flex-direction:column;gap:8px;justify-content:space-between;';
+        if (m.recommended) card.style.borderColor = 'rgba(56,189,248,0.42)';
+
+        const badgeHtml = m.installed
+            ? '<span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(16,185,129,0.18);color:#6ee7b7;border:1px solid rgba(16,185,129,0.38);">Installed ✓</span>'
+            : (m.badge ? `<span style="padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(139,92,246,0.16);color:#c4b5fd;border:1px solid rgba(139,92,246,0.32);">${escapeHtml(m.badge)}</span>` : '');
+
+        card.innerHTML = `
+            <div>
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:4px;">
+                    <div style="font-weight:700;font-size:13.5px;color:#f8fafc;line-height:1.25;">${catIcon} ${escapeHtml(m.name)}</div>
+                    ${badgeHtml}
+                </div>
+                <div style="font-size:11.5px;color:#94a3b8;font-family:monospace;word-break:break-all;margin-bottom:6px;">${escapeHtml(m.fileName)}</div>
+                <div style="font-size:12px;color:#cbd5e1;line-height:1.45;">${escapeHtml(m.description)}</div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.12);flex-wrap:wrap;">
+                <div style="font-size:11.5px;color:#7dd3fc;font-weight:600;">${escapeHtml(formatBytesHuman(m.sizeBytes))} · <a href="${escapeAttr(m.repoUrl)}" target="_blank" rel="noopener" style="color:#94a3b8;text-decoration:underline;">${escapeHtml(m.author)} ↗</a></div>
+                <button class="btn ${m.installed ? 'btn-outline' : 'btn-primary'}" style="padding:5px 11px;font-size:12px;" data-dl-btn="1">${m.installed ? '↻ Re-Download' : '⬇ Download'}</button>
+            </div>
+        `;
+        const btn = card.querySelector('[data-dl-btn]');
+        btn.addEventListener('click', () => startCatalogModelDownload(m));
+        grid.appendChild(card);
+    });
+}
+
+async function startCatalogModelDownload(m) {
+    try {
+        const resp = await fetch('/api/models/download', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: m.downloadUrl, category: m.category, fileName: m.fileName })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+            showToast(data.error || 'Download could not start.', 'error');
+            return;
+        }
+        showToast(`Downloading ${m.fileName} into HavenSuite/models/${m.category}…`, 'info', 3500);
+        pollModelDownloads();
+    } catch (e) {
+        showToast('Download error: ' + e.message, 'error');
+    }
+}
+
+async function startCustomModelDownload() {
+    const urlInput = document.getElementById('customModelUrl');
+    const catSelect = document.getElementById('customModelCategory');
+    const url = (urlInput?.value || '').trim();
+    const category = catSelect?.value || 'llm';
+    if (!url) {
+        showToast('Paste a direct HTTPS HuggingFace .gguf or .safetensors URL first.', 'error');
+        return;
+    }
+    try {
+        const resp = await fetch('/api/models/download', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url, category })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+            showToast(data.error || 'Download failed to start.', 'error');
+            return;
+        }
+        if (urlInput) urlInput.value = '';
+        showToast(`Started download: ${data.job?.fileName || 'model'}`, 'info', 3500);
+        pollModelDownloads();
+    } catch (e) {
+        showToast('Download error: ' + e.message, 'error');
+    }
+}
+
+async function cancelModelDownload(jobId) {
+    try {
+        await fetch(`/api/models/downloads/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
+        showToast('Download cancelled.', 'info');
+        pollModelDownloads();
+    } catch {}
+}
+
+async function pollModelDownloads() {
+    const box = document.getElementById('hubDownloadsBox');
+    if (!box) return;
+    try {
+        const resp = await fetch('/api/models/downloads');
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const jobs = data.jobs || [];
+        const activeOrRecent = jobs.filter(j => j.status === 'starting' || j.status === 'downloading' || j.status === 'failed' || j.status === 'completed').slice(0, 5);
+
+        if (activeOrRecent.length === 0) {
+            box.style.display = 'none';
+            if (hubDownloadPollTimer) { clearTimeout(hubDownloadPollTimer); hubDownloadPollTimer = null; }
+            return;
+        }
+
+        let anyActive = false;
+        let newlyCompleted = false;
+        box.style.display = 'block';
+        box.innerHTML = '';
+
+        activeOrRecent.forEach(j => {
+            if (j.status === 'starting' || j.status === 'downloading') anyActive = true;
+            if (j.status === 'completed' && !hubCompletedJobIds.has(j.id)) {
+                hubCompletedJobIds.add(j.id);
+                newlyCompleted = true;
+            }
+            const pct = j.totalBytes > 0 ? Math.min(100, j.percent || 0) : (j.status === 'completed' ? 100 : 0);
+            const speed = j.speedBytesPerSec > 0 ? ` · ${(j.speedBytesPerSec / 1048576).toFixed(1)} MB/s` : '';
+            const row = document.createElement('div');
+            row.style.cssText = 'margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid rgba(148,163,184,0.12);';
+            row.innerHTML = `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;margin-bottom:4px;">
+                    <span><strong>${escapeHtml(j.fileName)}</strong> <span style="color:#94a3b8;">(${escapeHtml(j.category)})</span></span>
+                    <span style="color:${j.status === 'failed' ? '#fda4af' : (j.status === 'completed' ? '#6ee7b7' : '#7dd3fc')};font-weight:600;">
+                        ${j.status === 'downloading' ? `${pct.toFixed(1)}% · ${escapeHtml(formatBytesHuman(j.bytesDownloaded))} / ${escapeHtml(formatBytesHuman(j.totalBytes))}${speed}` : escapeHtml(j.status.toUpperCase())}
+                    </span>
+                </div>
+                <div style="height:6px;border-radius:999px;background:rgba(148,163,184,0.16);overflow:hidden;">
+                    <div style="height:100%;width:${pct}%;background:${j.status === 'failed' ? '#fb7185' : (j.status === 'completed' ? '#10b981' : 'linear-gradient(90deg,#38bdf8,#a855f7)')};transition:width 0.3s;"></div>
+                </div>
+                ${j.error ? `<div style="font-size:11.5px;color:#fda4af;margin-top:4px;">${escapeHtml(j.error)}</div>` : ''}
+            `;
+            if (j.status === 'starting' || j.status === 'downloading') {
+                const cancelBtn = document.createElement('button');
+                cancelBtn.className = 'btn btn-danger-outline';
+                cancelBtn.style.cssText = 'margin-top:6px;padding:3px 9px;font-size:11px;';
+                cancelBtn.textContent = 'Cancel';
+                cancelBtn.onclick = () => cancelModelDownload(j.id);
+                row.appendChild(cancelBtn);
+            }
+            box.appendChild(row);
+        });
+
+        if (newlyCompleted) {
+            showToast('Model download complete! Ready to load.', 'success', 4000);
+            loadLocalLlmModels();
+            loadInstalledLoras();
+            loadSovereignModelHub(false);
+            checkHealth();
+        }
+
+        if (hubDownloadPollTimer) clearTimeout(hubDownloadPollTimer);
+        if (anyActive) {
+            hubDownloadPollTimer = setTimeout(pollModelDownloads, 1500);
+        }
+    } catch {}
 }

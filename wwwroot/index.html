@@ -652,7 +652,10 @@
                         <h2>🎨 LoRA &amp; Diffusion Models Studio</h2>
                         <p>Manage local Diffusion checkpoints and LoRAs across <code>~/HavenSuite/models/</code> and local SD folders with zero-downtime hot-swapping.</p>
                     </div>
-                    <button class="btn btn-outline" onclick="loadInstalledLoras(); checkHealth();">🔄 Refresh Models</button>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button class="btn btn-primary" onclick="openModelHubForCategory('diffusion')">📥 Haven Diffusion &amp; LoRA Hub</button>
+                        <button class="btn btn-outline" onclick="loadInstalledLoras(); checkHealth();">🔄 Refresh Models</button>
+                    </div>
                 </div>
 
                 <!-- On-Demand Diffusion Engine Banner (shown when haven-diff-server is offline) -->
@@ -717,7 +720,7 @@
                         <h2>⚙️ Sovereign System Status &amp; Privacy Vault</h2>
                         <p>Inspect local Ash Forge / HavenSuite engines, switch local GGUF models, and arm your PBKDF2-SHA256 Privacy Vault PIN.</p>
                     </div>
-                    <button class="btn btn-outline" onclick="checkHealth(); loadLocalLlmModels();">🔄 Refresh</button>
+                    <button class="btn btn-outline" onclick="checkHealth(); loadLocalLlmModels(); loadSovereignModelHub(true);">🔄 Refresh</button>
                 </div>
 
                 <div class="page-max">
@@ -748,6 +751,50 @@
                             </div>
                             <div id="localLlmSelectedMeta" class="model-meta-strip">
                                 <span style="color: var(--text-muted);">Scanning local GGUF models...</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sovereign Model Hub (huggingface.co/haven-ai-companion & ssfdre38) -->
+                    <div class="panel-card" id="sovereignModelHubCard" style="border-color: rgba(56, 189, 248, 0.32);">
+                        <div class="panel-title" style="color: #7dd3fc;">
+                            <span>📥 Sovereign Model Hub (Haven &amp; HuggingFace)</span>
+                            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                                <span id="hubModelCountBadge" class="pill-count">Loading...</span>
+                                <button class="btn btn-outline" style="padding: 5px 10px; font-size: 12px;" onclick="loadSovereignModelHub(true)">🔄 Sync HF Live</button>
+                                <a href="https://huggingface.co/haven-ai-companion/models" target="_blank" rel="noopener" class="btn btn-outline" style="padding: 5px 10px; font-size: 12px; text-decoration: none;">🤗 haven-ai-companion ↗</a>
+                            </div>
+                        </div>
+                        <p class="panel-sub">Download official Haven Companion LLMs, DreamShaper LCM Diffusion checkpoints, and LoRAs straight from <code>huggingface.co/haven-ai-companion</code> &amp; <code>ssfdre38</code> into <code>~/HavenSuite/models/</code> — zero CLI required.</p>
+
+                        <!-- Active Download Jobs -->
+                        <div id="hubDownloadsBox" style="display: none; margin-bottom: 14px; padding: 12px; border-radius: 12px; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(56, 189, 248, 0.28);"></div>
+
+                        <!-- Category Tabs + Filter -->
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px;">
+                            <button class="btn btn-primary hub-cat-btn" data-hub-cat="all" style="padding: 6px 12px; font-size: 12px;" onclick="setHubCategory('all')">All</button>
+                            <button class="btn btn-outline hub-cat-btn" data-hub-cat="llm" style="padding: 6px 12px; font-size: 12px;" onclick="setHubCategory('llm')">🤖 LLMs</button>
+                            <button class="btn btn-outline hub-cat-btn" data-hub-cat="diffusion" style="padding: 6px 12px; font-size: 12px;" onclick="setHubCategory('diffusion')">🎨 Diffusion</button>
+                            <button class="btn btn-outline hub-cat-btn" data-hub-cat="lora" style="padding: 6px 12px; font-size: 12px;" onclick="setHubCategory('lora')">✨ LoRAs</button>
+                            <input type="text" id="hubSearchInput" class="field-input" style="flex: 1 1 200px; padding: 6px 12px; font-size: 12.5px;" placeholder="🔍 Filter models (e.g. haven-chat, dreamshaper, gemma4.5, ava)..." oninput="renderSovereignModelHub()" />
+                        </div>
+
+                        <!-- Catalog Grid -->
+                        <div id="hubCatalogGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; max-height: 440px; overflow-y: auto; padding-right: 4px;">
+                            <div style="color: var(--text-muted); font-size: 12.5px;">Loading official Haven model catalog...</div>
+                        </div>
+
+                        <!-- Direct Custom HTTPS Model Download -->
+                        <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(148, 163, 184, 0.14);">
+                            <div style="font-size: 12px; font-weight: 600; color: #cbd5e1; margin-bottom: 8px;">Or paste any direct HuggingFace HTTPS <code>.gguf</code> / <code>.safetensors</code> download URL:</div>
+                            <div class="input-row">
+                                <input type="text" id="customModelUrl" class="field-input" style="flex: 2 1 260px;" placeholder="https://huggingface.co/haven-ai-companion/.../resolve/main/model.gguf" />
+                                <select id="customModelCategory" class="field-select" style="flex: 0 0 135px;">
+                                    <option value="llm">🤖 LLM (.gguf)</option>
+                                    <option value="diffusion">🎨 Diffusion</option>
+                                    <option value="lora">✨ LoRA</option>
+                                </select>
+                                <button class="btn btn-primary" onclick="startCustomModelDownload()">⬇ Download</button>
                             </div>
                         </div>
                     </div>

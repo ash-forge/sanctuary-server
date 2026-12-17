@@ -5,7 +5,7 @@
 ;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=2.1.0 /DStageDir=..\dist\win-x64 /DOutDir=..\dist installer\SanctuaryServer.iss
 
 #ifndef AppVersion
-  #define AppVersion "2.2.0"
+  #define AppVersion "2.3.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\dist\win-x64"
@@ -50,22 +50,42 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Messages]
 BeveledLabel=Ash Forge | Barrer Software (ash-forge.com)
 WelcomeLabel1=Welcome to [name] Setup
-WelcomeLabel2=This will install [name/ver] on your computer.%n%nProject Sanctuary Server is a 100% local, unrestricted, zero-telemetry Fantasy & Companion AI Server backed by native 64-bit HMB (HAVENMEM), haven-cpp hot-swap, haven-diff-server async scene rendering, and Vocal Forge offline TTS.%n%nNo external .NET or Python installation is required.
+WelcomeLabel2=This will install [name/ver] on your computer.%n%nProject Sanctuary Server is a 100% standalone, unrestricted, zero-telemetry Fantasy & Companion AI Server — bundling:%n• Sanctuary Server + 25 Studio-Lit Companions + Sovereign Model Hub (huggingface.co/haven-ai-companion)%n• Haven C++ Engine (haven-server.exe) — Bare-metal ISO C++20 LLM, Vision & 64-bit HMB%n• Haven Diffusion Engine (haven-diff-server.exe) — Clean-room SD1.5 / SDXL / FLUX + Multi-LoRA%n• Haven Neural Voice Engine (haven-voice-server.exe) — Local Kokoro-82M neural speech%n%nNo Haven Server, .NET, or Python installation is required.
+
+[Types]
+Name: "full"; Description: "Full Standalone Sanctuary (Recommended — All 3 Bare-Metal Engines)"
+Name: "custom"; Description: "Custom Installation (Choose Bundled Engines)"; Flags: iscustom
+
+[Components]
+Name: "core"; Description: "Project Sanctuary Server — Web UI, 25 Companions, 64-bit HMB & Model Hub"; Types: full custom; Flags: fixed
+Name: "llm"; Description: "Haven C++ LLM Engine (haven-server.exe)"; Types: full
+Name: "diffusion"; Description: "Haven Diffusion Image Engine (haven-diff-server.exe)"; Types: full
+Name: "voice"; Description: "Haven Neural Voice Engine (haven-voice-server.exe)"; Types: full
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "addtopath"; Description: "Add sanctuary-server to PATH"; GroupDescription: "System Integration:"
 
 [Files]
-Source: "{#StageDir}\sanctuary-server.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#StageDir}\appsettings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
-Source: "{#StageDir}\appsettings.example.json"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#StageDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#StageDir}\wwwroot\*"; DestDir: "{app}\wwwroot"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#StageDir}\sanctuary-server.exe"; DestDir: "{app}"; Components: core; Flags: ignoreversion
+Source: "{#StageDir}\appsettings.json"; DestDir: "{app}"; Components: core; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "{#StageDir}\appsettings.example.json"; DestDir: "{app}"; Components: core; Flags: ignoreversion
+Source: "{#StageDir}\README.md"; DestDir: "{app}"; Components: core; Flags: ignoreversion
+Source: "{#StageDir}\wwwroot\*"; DestDir: "{app}\wwwroot"; Components: core; Flags: ignoreversion recursesubdirs createallsubdirs
+
+; Bundled Bare-Metal ISO C++20 Engines + LLVM-MinGW UCRT Runtime DLLs (Zero-CLI Standalone Sanctuary)
+Source: "{#StageDir}\bin\*.dll"; DestDir: "{app}\bin"; Components: llm or diffusion or voice; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#StageDir}\bin\haven-server.exe"; DestDir: "{app}\bin"; Components: llm; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#StageDir}\bin\haven-diff-server.exe"; DestDir: "{app}\bin"; Components: diffusion; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#StageDir}\bin\haven-voice-server.exe"; DestDir: "{app}\bin"; Components: voice; Flags: ignoreversion skipifsourcedoesntexist
 
 [Dirs]
+Name: "{app}\bin"
 Name: "{app}\wwwroot\uploads"; Flags: uninsneveruninstall
 Name: "{app}\wwwroot\avatars"; Flags: uninsneveruninstall
+Name: "{%USERPROFILE}\HavenSuite\models\llm"
+Name: "{%USERPROFILE}\HavenSuite\models\diffusion"
+Name: "{%USERPROFILE}\HavenSuite\models\loras"
 
 [Icons]
 Name: "{group}\Project Sanctuary Server (Open Web UI)"; Filename: "{app}\sanctuary-server.exe"; Parameters: "--open"; WorkingDir: "{app}"; Comment: "Start Sanctuary Server and open http://127.0.0.1:5200"
