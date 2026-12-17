@@ -79,19 +79,40 @@ public class SdImageGenerator
         int width = 512,
         int height = 768,
         string? explicitLoraFile = null,
-        float explicitLoraWeight = 0.8f)
+        float explicitLoraWeight = 0.8f,
+        string? explicitLoraTriggers = null,
+        string? secondaryLoraFile = null,
+        float secondaryLoraWeight = 0.6f,
+        bool allowAutoMatchLoras = true)
     {
         var isRevealing = ClothingStateEngine.IsRevealingOrUndressedState(prompt) || !string.IsNullOrWhiteSpace(negativePrompt);
-        var positiveEnhancers = isRevealing
-            ? "raw photo, natural lighting, realistic skin texture, soft shadows, sharp focus, masterpiece"
-            : "raw photo, 8k uhd, dslr, high quality, film grain, candid selfie, natural lighting, realistic skin texture, sharp focus, masterpiece";
-        var defaultNegatives = "(deformed, distorted, disfigured:1.3), poorly drawn, bad anatomy, wrong anatomy, extra limb, missing limb, floating limbs, (mutated hands and fingers:1.4), disconnected limbs, mutation, mutated, ugly, blurry, watermark, signature, text, cartoon, 3d, cgi, render, illustration";
+        var isIllustLora = LoraRegistry.IsIllustrationStyleLora(explicitLoraFile) || LoraRegistry.IsIllustrationStyleLora(secondaryLoraFile);
+        var positiveEnhancers = isIllustLora
+            ? "highly detailed, sharp focus, soft shadows, expressive lighting, masterpiece"
+            : (isRevealing
+                ? "raw photo, natural lighting, realistic skin texture, soft shadows, sharp focus, masterpiece"
+                : "raw photo, 8k uhd, dslr, high quality, film grain, candid selfie, natural lighting, realistic skin texture, sharp focus, masterpiece");
+        var defaultNegatives = isIllustLora
+            ? "(deformed, distorted, disfigured:1.3), poorly drawn, bad anatomy, extra limb, missing limb, floating limbs, (mutated hands and fingers:1.4), disconnected limbs, ugly, blurry, watermark, signature, text, 3d, cgi"
+            : "(deformed, distorted, disfigured:1.3), poorly drawn, bad anatomy, wrong anatomy, extra limb, missing limb, floating limbs, (mutated hands and fingers:1.4), disconnected limbs, mutation, mutated, ugly, blurry, watermark, signature, text, cartoon, 3d, cgi, render, illustration";
         var effectiveNeg = string.IsNullOrEmpty(negativePrompt) ? defaultNegatives : $"{negativePrompt}, {defaultNegatives}";
 
         // Priority 1: Bare-metal ISO C++20 haven-diff-server (:1235)
         if (await _sidecar.IsHavenDiffusionHealthyAsync())
         {
-            var res = await GenerateViaHavenDiffusionAsync(prompt, positiveEnhancers, effectiveNeg, width, height, explicitLoraFile, explicitLoraWeight, hasStrongNegative: !string.IsNullOrWhiteSpace(negativePrompt));
+            var res = await GenerateViaHavenDiffusionAsync(
+                prompt,
+                positiveEnhancers,
+                effectiveNeg,
+                width,
+                height,
+                explicitLoraFile,
+                explicitLoraWeight,
+                hasStrongNegative: !string.IsNullOrWhiteSpace(negativePrompt),
+                explicitLoraTriggers: explicitLoraTriggers,
+                secondaryLoraFile: secondaryLoraFile,
+                secondaryLoraWeight: secondaryLoraWeight,
+                allowAutoMatchLoras: allowAutoMatchLoras);
             if (res.url != null) return res;
             Console.Error.WriteLine($"[sanctuary-sd] haven-diff-server attempt returned error: {res.error}");
         }
@@ -100,7 +121,7 @@ public class SdImageGenerator
         return await GenerateViaLegacySdAsync(prompt, positiveEnhancers, effectiveNeg, width, height);
     }
 
-    private async Task<(string? ModelName, string? ModelFamily, HashSet<string> ServerLoras)> ProbeHavenDiffusionStateAsync()
+    public async Task<(string? ModelName, string? ModelFamily, HashSet<string> ServerLoras)> ProbeHavenDiffusionStateAsync()
     {
         string? modelName = null;
         string? modelFamily = null;
@@ -143,16 +164,36 @@ public class SdImageGenerator
 
     private static bool IsLoraCompatibleWithFamily(string fileName, string? modelFamily)
     {
-        if (string.IsNullOrWhiteSpace(modelFamily)) return true;
-        var lower = fileName.ToLowerInvariant();
-        var fam = modelFamily.ToLowerInvariant();
-        if (fam.Contains("sd1.5") || fam.Contains("sd15"))
-            return !lower.Contains("xl") && !lower.Contains("pony") && !lower.Contains("flux");
-        if (fam.Contains("sdxl"))
-            return !lower.Contains("sd15") && !lower.Contains("sd1.5") && !lower.Contains("flux");
-        if (fam.Contains("flux"))
-            return lower.Contains("flux");
-        return true;
+        var info = LoraRegistry.FindLoraByNameOrFile(fileName, modelFamily);
+        return LoraRegistry.IsBaseModelCompatibleWithFamily(info?.BaseModel, fileName, modelFamily);
+    }
+
+    private static string FrontLoadLoraTriggers(string prompt, IEnumerable<string> triggerSnippets)
+    {
+        var missing = new List<string>();
+        foreach (var raw in triggerSnippets)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            foreach (var tok in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (string.IsNullOrWhiteSpace(tok)) continue;
+                if (!prompt.Contains(tok, StringComparison.OrdinalIgnoreCase) &&
+                    !missing.Any(m => m.Equals(tok, StringComparison.OrdinalIgnoreCase)))
+                {
+                    missing.Add(tok);
+                }
+            }
+        }
+        if (missing.Count == 0) return prompt;
+
+        var prefix = string.Join(", ", missing);
+        // Place LoRA triggers right after leading "1girl, solo" so they sit in high-attention CLIP tokens #3-#15
+        var m = System.Text.RegularExpressions.Regex.Match(prompt, @"^((?:1girl|2girls|1boy|solo)(?:\s*,\s*(?:1girl|2girls|1boy|solo))*\s*,\s*)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (m.Success)
+        {
+            return m.Groups[1].Value + prefix + ", " + prompt[m.Length..];
+        }
+        return prefix + ", " + prompt;
     }
 
     private async Task<(string? url, string? error)> GenerateViaHavenDiffusionAsync(
@@ -163,7 +204,11 @@ public class SdImageGenerator
         int height,
         string? explicitLoraFile = null,
         float explicitLoraWeight = 0.8f,
-        bool hasStrongNegative = false)
+        bool hasStrongNegative = false,
+        string? explicitLoraTriggers = null,
+        string? secondaryLoraFile = null,
+        float secondaryLoraWeight = 0.6f,
+        bool allowAutoMatchLoras = true)
     {
         var (loadedModel, modelFamily, serverLoras) = await ProbeHavenDiffusionStateAsync();
 
@@ -180,37 +225,90 @@ public class SdImageGenerator
         var matchedLoras = new List<(string Name, string FileName, float Weight)>();
         var seenLoraFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // Lock per-character bound LoRA first (if configured & compatible with active model family)
-        if (!string.IsNullOrWhiteSpace(explicitLoraFile))
+        void TryAddExplicitLora(string? loraSpec, float weight)
         {
-            var safeLora = Path.GetFileName(explicitLoraFile.Trim());
-            var clampedWeight = Math.Clamp(explicitLoraWeight <= 0f ? 0.8f : explicitLoraWeight, 0.1f, 1.5f);
-            if ((serverLoras.Count == 0 || serverLoras.Contains(safeLora)) &&
-                IsLoraCompatibleWithFamily(safeLora, modelFamily) &&
-                seenLoraFiles.Add(safeLora))
+            if (string.IsNullOrWhiteSpace(loraSpec)) return;
+            var safeLora = Path.GetFileName(loraSpec.Trim());
+            // Resolve stem -> full filename with .safetensors if user saved a stem name
+            if (serverLoras.Count > 0 && !serverLoras.Contains(safeLora))
+            {
+                var matchedServerFile = serverLoras.FirstOrDefault(s =>
+                    s.Equals(safeLora + ".safetensors", StringComparison.OrdinalIgnoreCase) ||
+                    s.Equals(safeLora + ".gguf", StringComparison.OrdinalIgnoreCase) ||
+                    Path.GetFileNameWithoutExtension(s).Equals(safeLora, StringComparison.OrdinalIgnoreCase));
+                if (!string.IsNullOrWhiteSpace(matchedServerFile))
+                    safeLora = matchedServerFile;
+            }
+            var clampedWeight = Math.Clamp(weight <= 0f ? 0.8f : weight, 0.1f, 1.5f);
+            if (!IsLoraCompatibleWithFamily(safeLora, modelFamily))
+            {
+                Console.Error.WriteLine($"[sanctuary-sd] Skipping incompatible LoRA '{safeLora}' for active {modelFamily} checkpoint '{effectiveModel}'.");
+                return;
+            }
+            if ((serverLoras.Count == 0 || serverLoras.Contains(safeLora)) && seenLoraFiles.Add(safeLora))
             {
                 matchedLoras.Add((Path.GetFileNameWithoutExtension(safeLora), safeLora, clampedWeight));
             }
-        }
-
-        foreach (var l in LoraRegistry.ResolveMatchingLoraDetails(prompt))
-        {
-            if ((serverLoras.Count == 0 || serverLoras.Contains(l.FileName)) &&
-                IsLoraCompatibleWithFamily(l.FileName, modelFamily) &&
-                seenLoraFiles.Add(l.FileName))
+            else
             {
-                matchedLoras.Add(l);
+                Console.Error.WriteLine($"[sanctuary-sd] Locked LoRA '{safeLora}' not found in haven-diff-server /api/loras.");
             }
         }
 
-        float? cfgOverride = (isFastModel && hasStrongNegative) ? 2.0f : null;
-        var res = await PostHavenDiffusionAsync(prompt, positiveEnhancers, negativePrompt, width, height, isFastModel ? 6 : 12, effectiveModel, matchedLoras, cfgOverride);
+        // 1. Primary & secondary per-character locked LoRAs
+        TryAddExplicitLora(explicitLoraFile, explicitLoraWeight);
+        TryAddExplicitLora(secondaryLoraFile, secondaryLoraWeight);
+
+        // 2. Optional prompt auto-match LoRAs (respects per-companion AutoMatchLoras toggle!)
+        if (allowAutoMatchLoras)
+        {
+            foreach (var l in LoraRegistry.ResolveMatchingLoraDetails(prompt, activeModelFamily: modelFamily))
+            {
+                // Avoid stacking a second conflicting concept LoRA if user already locked a primary LoRA and only detail_slider matched
+                if (matchedLoras.Count > 0 && l.Name.Contains("detail_slider", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if ((serverLoras.Count == 0 || serverLoras.Contains(l.FileName)) &&
+                    IsLoraCompatibleWithFamily(l.FileName, modelFamily) &&
+                    seenLoraFiles.Add(l.FileName))
+                {
+                    matchedLoras.Add(l);
+                }
+            }
+        }
+
+        // 3. Front-load LoRA trigger words (explicit user triggers + auto-discovered safetensors triggers like 'rebiv1')
+        var triggerPool = new List<string>();
+        if (!string.IsNullOrWhiteSpace(explicitLoraTriggers))
+            triggerPool.Add(explicitLoraTriggers);
+        foreach (var l in matchedLoras)
+        {
+            var autoTrig = LoraRegistry.GetTriggersForLora(l.FileName);
+            if (!string.IsNullOrWhiteSpace(autoTrig))
+                triggerPool.Add(autoTrig);
+        }
+        var effectivePrompt = triggerPool.Count > 0 ? FrontLoadLoraTriggers(prompt, triggerPool) : prompt;
+
+        // Give LCM slightly more steps & CFG headroom when a concept/character LoRA or strong negative prompt is active
+        var hasActiveLora = matchedLoras.Count > 0;
+        var steps = isFastModel ? (hasActiveLora ? 8 : 6) : 14;
+        float? cfgOverride = isFastModel && (hasStrongNegative || hasActiveLora) ? 2.0f : null;
+
+        var res = await PostHavenDiffusionAsync(effectivePrompt, positiveEnhancers, negativePrompt, width, height, steps, effectiveModel, matchedLoras, cfgOverride);
         if (res.url != null || matchedLoras.Count == 0)
             return res;
 
-        // If a LoRA failed to stack cleanly on the active checkpoint, retry once cleanly without LoRAs
+        // If a multi-LoRA stack failed, isolate and keep the primary locked LoRA before ever falling back to zero LoRAs!
+        if (matchedLoras.Count > 1)
+        {
+            var primaryOnly = new List<(string Name, string FileName, float Weight)> { matchedLoras[0] };
+            Console.Error.WriteLine($"[sanctuary-sd] Multi-LoRA stack failed ({res.error}); retrying with primary LoRA '{matchedLoras[0].FileName}' only...");
+            var singleRes = await PostHavenDiffusionAsync(effectivePrompt, positiveEnhancers, negativePrompt, width, height, steps, effectiveModel, primaryOnly, cfgOverride);
+            if (singleRes.url != null) return singleRes;
+        }
+
+        // Final safety fallback if even the primary LoRA failed on the active checkpoint
         Console.Error.WriteLine($"[sanctuary-sd] Retrying haven-diff-server without LoRAs after error: {res.error}");
-        return await PostHavenDiffusionAsync(prompt, positiveEnhancers, negativePrompt, width, height, isFastModel ? 6 : 12, effectiveModel, null, cfgOverride);
+        return await PostHavenDiffusionAsync(effectivePrompt, positiveEnhancers, negativePrompt, width, height, isFastModel ? 6 : 12, effectiveModel, null, cfgOverride);
     }
 
     private async Task<(string? url, string? error)> PostHavenDiffusionAsync(
@@ -252,6 +350,13 @@ public class SdImageGenerator
 
             var resStr = await resp.Content.ReadAsStringAsync();
             using var doc = JsonDocument.Parse(resStr);
+            if (loras is { Count: > 0 })
+            {
+                var applied = doc.RootElement.TryGetProperty("loras_applied", out var la) ? la.GetInt32() : 0;
+                var deltas = doc.RootElement.TryGetProperty("lora_deltas", out var ld) ? ld.GetInt32() : 0;
+                var names = string.Join(", ", loras.Select(x => $"{x.FileName}@{x.Weight:0.00}"));
+                Console.WriteLine($"[sanctuary-sd] Rendered with {applied} LoRA(s) ({deltas} layer deltas): {names}");
+            }
             if (doc.RootElement.TryGetProperty("data", out var dataArr) &&
                 dataArr.ValueKind == JsonValueKind.Array &&
                 dataArr.GetArrayLength() > 0)

@@ -270,7 +270,17 @@ public class PartnerController : ControllerBase
             });
         }
 
-        var (selfieUrl, err) = await _sd.GenerateImageAsync(prompt, negativePrompt, 512, 640, card.LoraModel, card.LoraWeight);
+        var (selfieUrl, err) = await _sd.GenerateImageAsync(
+            prompt,
+            negativePrompt,
+            512,
+            640,
+            card.LoraModel,
+            card.LoraWeight,
+            card.LoraTriggers,
+            card.SecondaryLoraModel,
+            card.SecondaryLoraWeight,
+            card.AutoMatchLoras);
         if (string.IsNullOrWhiteSpace(selfieUrl))
         {
             return StatusCode(502, new

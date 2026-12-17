@@ -405,9 +405,16 @@ public class ApiController : ControllerBase
     }
 
     [HttpGet("loras")]
-    public IActionResult GetInstalledLoras()
+    public async Task<IActionResult> GetInstalledLoras()
     {
-        var loras = LoraRegistry.GetInstalledLoras();
+        string? activeFamily = null;
+        try
+        {
+            var (_, fam, _) = await _sdGen.ProbeHavenDiffusionStateAsync();
+            activeFamily = fam;
+        }
+        catch { }
+        var loras = LoraRegistry.GetInstalledLoras(activeFamily);
         return Ok(loras);
     }
 

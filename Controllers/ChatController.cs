@@ -397,7 +397,15 @@ public class ChatController : ControllerBase
         {
             var (ok, swipes, activeIdx) = await _db.AppendSwipe(lastAsst.Id, cleanReply);
             string? renderJobId = pendingSceneSpec != null
-                ? _sceneRenderer.QueueSceneRender(cardId, ctx.Card.Name, convId, lastAsst.Id, pendingSceneSpec.PositivePrompt, ctx.Card.LoraModel, ctx.Card.LoraWeight, negativePrompt: pendingSceneSpec.NegativePrompt)
+                ? _sceneRenderer.QueueSceneRender(
+                    cardId, ctx.Card.Name, convId, lastAsst.Id,
+                    pendingSceneSpec.PositivePrompt,
+                    ctx.Card.LoraModel, ctx.Card.LoraWeight,
+                    negativePrompt: pendingSceneSpec.NegativePrompt,
+                    loraTriggers: ctx.Card.LoraTriggers,
+                    secondaryLoraModel: ctx.Card.SecondaryLoraModel,
+                    secondaryLoraWeight: ctx.Card.SecondaryLoraWeight,
+                    allowAutoMatchLoras: ctx.Card.AutoMatchLoras)
                 : null;
             return Ok(new
             {
@@ -423,7 +431,15 @@ public class ChatController : ControllerBase
         await _db.AddMessage(convId, "assistant", cleanReply, null, cardId);
         var newMsgId = await _db.GetLastMessageId(convId);
         string? newRenderJobId = pendingSceneSpec != null
-            ? _sceneRenderer.QueueSceneRender(cardId, ctx.Card.Name, convId, newMsgId, pendingSceneSpec.PositivePrompt, ctx.Card.LoraModel, ctx.Card.LoraWeight, negativePrompt: pendingSceneSpec.NegativePrompt)
+            ? _sceneRenderer.QueueSceneRender(
+                cardId, ctx.Card.Name, convId, newMsgId,
+                pendingSceneSpec.PositivePrompt,
+                ctx.Card.LoraModel, ctx.Card.LoraWeight,
+                negativePrompt: pendingSceneSpec.NegativePrompt,
+                loraTriggers: ctx.Card.LoraTriggers,
+                secondaryLoraModel: ctx.Card.SecondaryLoraModel,
+                secondaryLoraWeight: ctx.Card.SecondaryLoraWeight,
+                allowAutoMatchLoras: ctx.Card.AutoMatchLoras)
             : null;
         return Ok(new
         {
@@ -801,7 +817,11 @@ public class ChatController : ControllerBase
                 card.LoraModel,
                 card.LoraWeight,
                 $"Scene with {card.Name} ✨",
-                negativePrompt: pendingSceneSpec.NegativePrompt);
+                negativePrompt: pendingSceneSpec.NegativePrompt,
+                loraTriggers: card.LoraTriggers,
+                secondaryLoraModel: card.SecondaryLoraModel,
+                secondaryLoraWeight: card.SecondaryLoraWeight,
+                allowAutoMatchLoras: card.AutoMatchLoras);
         }
 
         return (cleanReply, renderJobId, msgId, affect, updatedOutfit);

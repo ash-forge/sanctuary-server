@@ -21,5 +21,9 @@ public class CharacterCard
     public string VoiceModel { get; set; } = "af_heart";
     public string? LoraModel { get; set; }
     public float LoraWeight { get; set; } = 0.8f;
+    public string? LoraTriggers { get; set; }
+    public string? SecondaryLoraModel { get; set; }
+    public float SecondaryLoraWeight { get; set; } = 0.6f;
+    public bool AutoMatchLoras { get; set; } = true;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

@@ -1563,42 +1563,101 @@ async function loadPartnerWorkspace() {
     ]);
 }
 
+let cachedSanctuaryLoras = [];
+
+function onPartnerLoraSelected() {
+    const sel = document.getElementById('partnerLoraSelect');
+    const trigIn = document.getElementById('partnerLoraTriggersInput');
+    const wt = document.getElementById('partnerLoraWeight');
+    const wtVal = document.getElementById('partnerLoraWeightVal');
+    if (!sel) return;
+    const chosen = cachedSanctuaryLoras.find(l => (l.fileName || l.name) === sel.value);
+    if (!chosen) return;
+    if (trigIn && chosen.suggestedTriggerWords) {
+        trigIn.value = chosen.suggestedTriggerWords;
+    }
+    if (wt && typeof chosen.defaultWeight === 'number' && chosen.defaultWeight > 0) {
+        wt.value = String(chosen.defaultWeight);
+        if (wtVal) wtVal.textContent = Number(chosen.defaultWeight).toFixed(2);
+    }
+    if (chosen.compatible === false) {
+        showToast(`Warning: ${chosen.fileName} is ${chosen.baseModel || 'incompatible'} and does not match the active checkpoint!`, 'error');
+    }
+}
+
 async function loadPartnerVisualIdentity() {
     if (!activeCard) return;
     const sel = document.getElementById('partnerLoraSelect');
+    const secSel = document.getElementById('partnerSecondaryLoraSelect');
     const wt = document.getElementById('partnerLoraWeight');
     const wtVal = document.getElementById('partnerLoraWeightVal');
+    const secWt = document.getElementById('partnerSecondaryLoraWeight');
+    const secWtVal = document.getElementById('partnerSecondaryLoraWeightVal');
+    const trigIn = document.getElementById('partnerLoraTriggersInput');
+    const autoChk = document.getElementById('partnerAutoMatchLorasChk');
     const anchorIn = document.getElementById('partnerVisualAnchorInput');
     const badge = document.getElementById('partnerLoraLockBadge');
 
     if (anchorIn) anchorIn.value = activeCard.visualAnchor || '';
-    const w = typeof activeCard.loraWeight === 'number' && activeCard.loraWeight > 0 ? activeCard.loraWeight : 0.8;
+    if (trigIn) trigIn.value = activeCard.loraTriggers || '';
+    if (autoChk) autoChk.checked = activeCard.autoMatchLoras !== false;
+
+    const w = typeof activeCard.loraWeight === 'number' && activeCard.loraWeight > 0 ? activeCard.loraWeight : 0.85;
     if (wt) wt.value = String(w);
     if (wtVal) wtVal.textContent = Number(w).toFixed(2);
-    if (badge) badge.textContent = activeCard.loraModel ? `🔒 ${activeCard.loraModel}` : 'No LoRA Locked';
+
+    const sw = typeof activeCard.secondaryLoraWeight === 'number' && activeCard.secondaryLoraWeight > 0 ? activeCard.secondaryLoraWeight : 0.6;
+    if (secWt) secWt.value = String(sw);
+    if (secWtVal) secWtVal.textContent = Number(sw).toFixed(2);
+
+    if (badge) {
+        const parts = [];
+        if (activeCard.loraModel) parts.push(`${activeCard.loraModel}@${Number(w).toFixed(2)}`);
+        if (activeCard.secondaryLoraModel) parts.push(`${activeCard.secondaryLoraModel}@${Number(sw).toFixed(2)}`);
+        badge.textContent = parts.length ? `🔒 ${parts.join(' + ')}` : 'No LoRA Locked';
+    }
 
     if (!sel) return;
     try {
         const resp = await fetch('/api/loras');
         if (!resp.ok) return;
         const loras = await resp.json();
-        sel.innerHTML = '<option value="">None (Prompt Auto-Match Only)</option>';
-        for (const l of (loras || [])) {
-            const fname = l.fileName || l.name;
-            if (!fname) continue;
-            const opt = document.createElement('option');
-            opt.value = fname;
-            opt.textContent = `${l.name || fname} (${fname})`;
-            sel.appendChild(opt);
-        }
-        if (activeCard.loraModel) {
-            if (!Array.from(sel.options).some(o => o.value === activeCard.loraModel)) {
-                const customOpt = document.createElement('option');
-                customOpt.value = activeCard.loraModel;
-                customOpt.textContent = `${activeCard.loraModel} (saved)`;
-                sel.appendChild(customOpt);
+        cachedSanctuaryLoras = Array.isArray(loras) ? loras : [];
+
+        const populate = (targetSel, emptyLabel, selectedVal) => {
+            if (!targetSel) return;
+            targetSel.innerHTML = `<option value="">${emptyLabel}</option>`;
+            for (const l of cachedSanctuaryLoras) {
+                const fname = l.fileName || l.name;
+                if (!fname) continue;
+                const opt = document.createElement('option');
+                opt.value = fname;
+                const bm = l.baseModel ? `[${l.baseModel}]` : '';
+                const compatTag = l.compatible === false ? '⚠ ' : '✓ ';
+                const trigHint = l.suggestedTriggerWords ? ` · trig: ${l.suggestedTriggerWords}` : '';
+                opt.textContent = `${compatTag}${bm} ${l.name || fname}${trigHint}`;
+                targetSel.appendChild(opt);
             }
-            sel.value = activeCard.loraModel;
+            if (selectedVal) {
+                if (!Array.from(targetSel.options).some(o => o.value === selectedVal)) {
+                    const customOpt = document.createElement('option');
+                    customOpt.value = selectedVal;
+                    customOpt.textContent = `${selectedVal} (saved)`;
+                    targetSel.appendChild(customOpt);
+                }
+                targetSel.value = selectedVal;
+            }
+        };
+
+        populate(sel, 'None (Prompt Auto-Match Only)', activeCard.loraModel);
+        populate(secSel, 'None', activeCard.secondaryLoraModel);
+
+        // If card has a locked LoRA with empty triggers, display its detected safetensors trigger in placeholder
+        if (trigIn && !trigIn.value && activeCard.loraModel) {
+            const match = cachedSanctuaryLoras.find(l => (l.fileName || l.name) === activeCard.loraModel);
+            if (match?.suggestedTriggerWords) {
+                trigIn.placeholder = `Auto trigger: ${match.suggestedTriggerWords}`;
+            }
         }
     } catch {}
 }
@@ -1606,9 +1665,22 @@ async function loadPartnerVisualIdentity() {
 async function savePartnerVisualIdentity() {
     if (!activeCard) return;
     const loraModel = document.getElementById('partnerLoraSelect')?.value || null;
-    const loraWeight = parseFloat(document.getElementById('partnerLoraWeight')?.value || '0.8');
+    const loraWeight = parseFloat(document.getElementById('partnerLoraWeight')?.value || '0.85');
+    const secondaryLoraModel = document.getElementById('partnerSecondaryLoraSelect')?.value || null;
+    const secondaryLoraWeight = parseFloat(document.getElementById('partnerSecondaryLoraWeight')?.value || '0.6');
+    const loraTriggers = document.getElementById('partnerLoraTriggersInput')?.value.trim() || null;
+    const autoMatchLoras = document.getElementById('partnerAutoMatchLorasChk')?.checked ?? true;
     const visualAnchor = document.getElementById('partnerVisualAnchorInput')?.value.trim() || activeCard.visualAnchor || '';
-    const updatedCard = { ...activeCard, loraModel: loraModel || null, loraWeight, visualAnchor };
+    const updatedCard = {
+        ...activeCard,
+        loraModel: loraModel || null,
+        loraWeight,
+        secondaryLoraModel: secondaryLoraModel || null,
+        secondaryLoraWeight,
+        loraTriggers,
+        autoMatchLoras,
+        visualAnchor
+    };
     try {
         const resp = await fetch('/api/cards', {
             method: 'POST',
@@ -1622,8 +1694,13 @@ async function savePartnerVisualIdentity() {
             const idx = cards.findIndex(c => c.id === activeCard.id);
             if (idx >= 0) cards[idx] = activeCard;
             const badge = document.getElementById('partnerLoraLockBadge');
-            if (badge) badge.textContent = activeCard.loraModel ? `🔒 ${activeCard.loraModel}` : 'No LoRA Locked';
-            showToast(activeCard.loraModel ? `Locked LoRA "${activeCard.loraModel}" onto ${activeCard.name}!` : 'Visual anchor saved!', 'success');
+            if (badge) {
+                const parts = [];
+                if (activeCard.loraModel) parts.push(`${activeCard.loraModel}@${Number(activeCard.loraWeight || 0.85).toFixed(2)}`);
+                if (activeCard.secondaryLoraModel) parts.push(`${activeCard.secondaryLoraModel}@${Number(activeCard.secondaryLoraWeight || 0.6).toFixed(2)}`);
+                badge.textContent = parts.length ? `🔒 ${parts.join(' + ')}` : 'No LoRA Locked';
+            }
+            showToast(activeCard.loraModel ? `Locked LoRA stack onto ${activeCard.name}!` : 'Visual anchor saved!', 'success');
         }
     } catch (e) {
         showToast('Save visuals error: ' + e.message, 'error');
