@@ -33,8 +33,12 @@
     </div>
 
     <!-- Fullscreen Photo Lightbox -->
-    <div id="photoLightbox" class="modal-backdrop" style="display: none;" onclick="closeLightbox()">
-        <img id="lightboxImg" class="lightbox-img" src="" alt="Full preview" onclick="event.stopPropagation()" />
+    <div id="photoLightbox" class="modal-backdrop photo-lightbox" style="display: none;" onclick="closeLightbox()">
+        <div class="lightbox-frame" onclick="event.stopPropagation()">
+            <button class="lightbox-close" type="button" onclick="closeLightbox()" aria-label="Close preview">✕</button>
+            <img id="lightboxImg" class="lightbox-img" src="" alt="Full preview" />
+            <div id="lightboxCaption" class="lightbox-caption" style="display: none;"></div>
+        </div>
     </div>
 
     <!-- Non-blocking Toast Stack -->

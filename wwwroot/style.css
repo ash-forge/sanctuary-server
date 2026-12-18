@@ -581,6 +581,17 @@ html, body {
     display: block;
 }
 
+.avatar-clickable {
+    cursor: zoom-in;
+    transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+
+.avatar-clickable:hover {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.85), 0 6px 18px rgba(236, 72, 153, 0.35);
+    filter: brightness(1.06);
+}
+
 /* ── Main Content & Top Bar ─────────────────────────────────────────────── */
 .main-content {
     flex: 1;
@@ -1792,13 +1803,61 @@ html, body {
     flex-wrap: wrap;
 }
 
+.photo-lightbox {
+    z-index: 260;
+}
+
+.lightbox-frame {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    max-width: min(92vw, 760px);
+}
+
+.lightbox-close {
+    position: absolute;
+    top: -12px;
+    right: -12px;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(15, 20, 34, 0.92);
+    color: #fff;
+    font-size: 15px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+    transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.lightbox-close:hover {
+    background: rgba(236, 72, 153, 0.9);
+    transform: scale(1.08);
+}
+
 .lightbox-img {
     max-width: min(92vw, 760px);
-    max-height: 85dvh;
+    max-height: 82dvh;
     border-radius: 16px;
     border: 1px solid rgba(236, 72, 153, 0.5);
     box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
     display: block;
+    object-fit: contain;
+}
+
+.lightbox-caption {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #f8fafc;
+    background: rgba(15, 20, 34, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    padding: 5px 14px;
+    border-radius: 999px;
 }
 
 /* ── Toast Notifications ────────────────────────────────────────────────── */

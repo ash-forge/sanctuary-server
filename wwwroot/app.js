@@ -122,12 +122,23 @@ function openPromptModal({ title, label, value = '', placeholder = '', isPasswor
     }, 40);
 }
 
-function openLightbox(src) {
+function openLightbox(src, caption = '') {
     if (!src) return;
     const lb = document.getElementById('photoLightbox');
     const img = document.getElementById('lightboxImg');
+    const cap = document.getElementById('lightboxCaption');
     if (!lb || !img) return;
     img.src = src;
+    img.alt = caption || 'Full preview';
+    if (cap) {
+        if (caption) {
+            cap.textContent = caption;
+            cap.style.display = 'block';
+        } else {
+            cap.textContent = '';
+            cap.style.display = 'none';
+        }
+    }
     lb.style.display = 'flex';
 }
 
@@ -148,8 +159,12 @@ document.addEventListener('keydown', (e) => {
         return;
     }
     if (e.key === 'Escape') {
+        const lb = document.getElementById('photoLightbox');
+        if (lb && lb.style.display !== 'none') {
+            closeLightbox();
+            return;
+        }
         closeSanctuaryModal();
-        closeLightbox();
         closeMobileSidebar();
     }
 });
@@ -335,18 +350,36 @@ function populateAvatarEl(el, card) {
     el.style.background = arch.grad;
     const initials = getInitials(card.name);
 
+    const clearPreviewTrigger = () => {
+        el.classList.remove('avatar-clickable');
+        el.removeAttribute('title');
+        el.removeAttribute('role');
+        el.onclick = null;
+    };
+
     if (hasValidAvatarUrl(card)) {
+        const avatarUrl = card.avatarPath.trim();
+        const label = card.name || 'Companion';
         el.innerHTML = '';
         const img = document.createElement('img');
-        img.src = card.avatarPath;
-        img.alt = card.name || 'Companion';
+        img.src = avatarUrl;
+        img.alt = label;
         img.onerror = () => {
             el.innerHTML = '';
             el.textContent = initials;
+            clearPreviewTrigger();
         };
         el.appendChild(img);
+        el.classList.add('avatar-clickable');
+        el.title = `View ${label}'s portrait`;
+        el.setAttribute('role', 'button');
+        el.onclick = (e) => {
+            e.stopPropagation();
+            openLightbox(avatarUrl, label);
+        };
     } else {
         el.textContent = initials;
+        clearPreviewTrigger();
     }
 }
 
@@ -609,11 +642,16 @@ function openCompanionBioModal(card = activeCard) {
         title: `${card.name}`,
         wide: true,
         bodyHtml: `
-            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:4px;">
-                <span class="archetype-pill" style="margin:0; background:${arch.color}22; color:${arch.color}; border:1px solid ${arch.color}55;">${escapeHtml(arch.label)}</span>
-                <span class="source-pill">🔊 ${escapeHtml(card.voiceModel || 'af_heart')}</span>
+            <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:6px;">
+                <div class="card-avatar-lg" id="bioModalAvatar"></div>
+                <div style="display:flex; flex-direction:column; gap:6px; min-width:0; flex:1;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span class="archetype-pill" style="margin:0; background:${arch.color}22; color:${arch.color}; border:1px solid ${arch.color}55;">${escapeHtml(arch.label)}</span>
+                        <span class="source-pill">🔊 ${escapeHtml(card.voiceModel || 'af_heart')}</span>
+                    </div>
+                    ${card.tagline ? `<div style="font-size:14px; font-weight:600; color:#f9a8d4;">${escapeHtml(card.tagline)}</div>` : ''}
+                </div>
             </div>
-            ${card.tagline ? `<div style="font-size:14px; font-weight:600; color:#f9a8d4;">${escapeHtml(card.tagline)}</div>` : ''}
             <div class="field-group">
                 <label>Description</label>
                 <div style="font-size:13px; color:var(--text-soft); line-height:1.55; background:rgba(0,0,0,0.3); padding:10px 12px; border-radius:10px;">${escapeHtml(card.description || '—')}</div>
@@ -640,6 +678,7 @@ function openCompanionBioModal(card = activeCard) {
             { label: 'Close', className: 'btn btn-outline', onClick: closeSanctuaryModal }
         ]
     });
+    populateAvatarEl(document.getElementById('bioModalAvatar'), card);
 }
 
 function getActiveConversationId() {
