@@ -503,6 +503,57 @@ html, body {
     box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.65);
 }
 
+.roster-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    padding: 8px 6px 4px;
+    margin-top: 2px;
+}
+
+.roster-section-header.active-chats-hdr {
+    color: #f9a8d4;
+    padding-top: 2px;
+}
+
+.roster-section-count {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(236, 72, 153, 0.16);
+    color: #f9a8d4;
+}
+
+.companion-pill-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.companion-pill-time {
+    font-size: 10px;
+    font-weight: 600;
+    color: #f9a8d4;
+    flex-shrink: 0;
+    opacity: 0.9;
+}
+
+.companion-pill.has-active-chat {
+    border-color: rgba(236, 72, 153, 0.22);
+    background: rgba(236, 72, 153, 0.06);
+}
+
+.companion-pill.has-active-chat .companion-avatar-tiny {
+    box-shadow: 0 0 0 1.5px rgba(236, 72, 153, 0.45);
+}
+
 .roster-footer {
     margin-top: 8px;
     padding: 8px 10px;

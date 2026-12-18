@@ -384,6 +384,149 @@ function populateAvatarEl(el, card) {
 }
 
 // ── Cards & Sidebar ────────────────────────────────────────────────────────
+const RECENT_CHATS_STORAGE_KEY = 'sanctuary_recent_chats_v1';
+
+function loadRecentChatsCache() {
+    try {
+        const raw = localStorage.getItem(RECENT_CHATS_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+function saveRecentChatsCache(map) {
+    try {
+        localStorage.setItem(RECENT_CHATS_STORAGE_KEY, JSON.stringify(map || {}));
+    } catch {}
+}
+
+function parseChatTimestampMs(val) {
+    if (!val) return 0;
+    if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+    let s = String(val).trim();
+    if (!s) return 0;
+    // Handle SQLite-style "YYYY-MM-DD HH:mm:ss" as UTC
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(s) && !s.endsWith('Z') && !s.includes('+')) {
+        s = s.replace(' ', 'T') + 'Z';
+    }
+    const ms = Date.parse(s);
+    return Number.isFinite(ms) ? ms : 0;
+}
+
+function formatRelativeChatTime(val) {
+    const ms = parseChatTimestampMs(val);
+    if (!ms) return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diffSec < 60) return 'now';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h`;
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay < 7) return `${diffDay}d`;
+    return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function isCardActiveChat(card) {
+    if (!card) return false;
+    return (Number(card.userMessageCount) || 0) > 0 || parseChatTimestampMs(card.lastChatAt) > 0;
+}
+
+function mergeCardsWithRecentCache(cardList) {
+    const cache = loadRecentChatsCache();
+    let cacheDirty = false;
+    const serverReportsActivity = cardList.some(c => Object.prototype.hasOwnProperty.call(c, 'userMessageCount'));
+
+    cardList.forEach(c => {
+        const cached = cache[c.id];
+        const srvCount = Number(c.userMessageCount) || 0;
+        const srvMs = parseChatTimestampMs(c.lastChatAt);
+
+        if (srvCount > 0 || srvMs > 0) {
+            const bestMs = Math.max(srvMs, parseChatTimestampMs(cached?.lastChatAt));
+            const bestCount = Math.max(srvCount, Number(cached?.userMessageCount) || 0);
+            c.userMessageCount = bestCount;
+            c.lastChatAt = bestMs ? new Date(bestMs).toISOString() : c.lastChatAt;
+            if (!cached || bestMs !== parseChatTimestampMs(cached.lastChatAt) || bestCount !== (Number(cached.userMessageCount) || 0)) {
+                cache[c.id] = { lastChatAt: c.lastChatAt, userMessageCount: bestCount };
+                cacheDirty = true;
+            }
+        } else if (serverReportsActivity) {
+            // Backend authoritatively reports 0 user turns (e.g. after reset) — clear stale browser cache
+            c.userMessageCount = 0;
+            c.lastChatAt = null;
+            if (cached) {
+                delete cache[c.id];
+                cacheDirty = true;
+            }
+        } else if (cached && ((Number(cached.userMessageCount) || 0) > 0 || parseChatTimestampMs(cached.lastChatAt) > 0)) {
+            c.userMessageCount = Number(cached.userMessageCount) || 1;
+            c.lastChatAt = cached.lastChatAt;
+        }
+    });
+
+    if (cacheDirty) saveRecentChatsCache(cache);
+    return cardList;
+}
+
+function sortCardsActiveFirst(cardList) {
+    const indexed = cardList.map((c, idx) => ({ c, idx }));
+    indexed.sort((a, b) => {
+        const aActive = isCardActiveChat(a.c) ? 1 : 0;
+        const bActive = isCardActiveChat(b.c) ? 1 : 0;
+        if (aActive !== bActive) return bActive - aActive;
+        if (aActive && bActive) {
+            const diff = parseChatTimestampMs(b.c.lastChatAt) - parseChatTimestampMs(a.c.lastChatAt);
+            if (diff !== 0) return diff;
+        }
+        return a.idx - b.idx;
+    });
+    return indexed.map(x => x.c);
+}
+
+function markCompanionActiveChat(cardId, tsIso = null, explicitUserCount = null) {
+    if (!cardId) return;
+    const target = cards.find(c => c.id === cardId);
+    const iso = tsIso || new Date().toISOString();
+    const newMs = parseChatTimestampMs(iso) || Date.now();
+    const normalizedIso = new Date(newMs).toISOString();
+
+    if (target) {
+        const curMs = parseChatTimestampMs(target.lastChatAt);
+        target.lastChatAt = new Date(Math.max(curMs, newMs)).toISOString();
+        target.userMessageCount = explicitUserCount != null
+            ? Math.max(Number(explicitUserCount) || 0, 1)
+            : Math.max((Number(target.userMessageCount) || 0) + 1, 1);
+    }
+
+    const cache = loadRecentChatsCache();
+    const prev = cache[cardId];
+    const bestMs = Math.max(parseChatTimestampMs(prev?.lastChatAt), newMs);
+    const bestCount = explicitUserCount != null
+        ? Math.max(Number(explicitUserCount) || 0, 1)
+        : Math.max((Number(prev?.userMessageCount) || 0) + 1, Number(target?.userMessageCount) || 1);
+    cache[cardId] = { lastChatAt: new Date(bestMs).toISOString(), userMessageCount: bestCount };
+    saveRecentChatsCache(cache);
+    renderCompanionPills();
+}
+
+function clearCompanionActiveChat(cardId) {
+    if (!cardId) return;
+    const target = cards.find(c => c.id === cardId);
+    if (target) {
+        target.userMessageCount = 0;
+        target.lastChatAt = null;
+    }
+    const cache = loadRecentChatsCache();
+    if (cache[cardId]) {
+        delete cache[cardId];
+        saveRecentChatsCache(cache);
+    }
+    renderCompanionPills();
+}
+
 async function loadCards() {
     try {
         const resp = await fetch('/api/cards');
@@ -392,6 +535,8 @@ async function loadCards() {
         if (!cards || cards.length === 0) {
             cards = [{ id: 'default_card', name: 'Riley Jensen', tagline: 'Devoted Virtual Partner', visualAnchor: '1girl, athletic tomboy', voiceModel: 'af_bella' }];
         }
+        mergeCardsWithRecentCache(cards);
+        cards = sortCardsActiveFirst(cards);
 
         const params = new URLSearchParams(window.location.search);
         const requestedId = params.get('card');
@@ -441,19 +586,27 @@ function renderCompanionPills() {
         return;
     }
 
-    visible.forEach(c => {
+    const sortedVisible = sortCardsActiveFirst(visible);
+    const activeGroup = sortedVisible.filter(isCardActiveChat);
+    const otherGroup = sortedVisible.filter(c => !isCardActiveChat(c));
+
+    const buildPill = (c, isActiveChat) => {
         const isCurrent = activeCard && activeCard.id === c.id;
         const div = document.createElement('div');
-        div.className = `companion-pill ${isCurrent ? 'active' : ''}`;
+        div.className = `companion-pill ${isCurrent ? 'active' : ''} ${isActiveChat ? 'has-active-chat' : ''}`.trim();
 
         const av = document.createElement('div');
         av.className = 'companion-avatar-tiny';
         populateAvatarEl(av, c);
 
+        const timeLabel = isActiveChat ? formatRelativeChatTime(c.lastChatAt) : '';
         const meta = document.createElement('div');
         meta.className = 'companion-pill-meta';
         meta.innerHTML = `
-            <div class="companion-pill-name">${escapeHtml(c.name)}</div>
+            <div class="companion-pill-head">
+                <div class="companion-pill-name">${escapeHtml(c.name)}</div>
+                ${timeLabel ? `<span class="companion-pill-time">${escapeHtml(timeLabel)}</span>` : ''}
+            </div>
             <div class="companion-pill-tag">${escapeHtml(c.tagline || 'Companion')}</div>
         `;
 
@@ -470,8 +623,25 @@ function renderCompanionPills() {
         div.appendChild(meta);
         div.appendChild(infoBtn);
         div.onclick = () => selectCompanion(c);
-        container.appendChild(div);
-    });
+        return div;
+    };
+
+    if (activeGroup.length > 0) {
+        const activeHdr = document.createElement('div');
+        activeHdr.className = 'roster-section-header active-chats-hdr';
+        activeHdr.innerHTML = `<span>💬 Active Chats</span><span class="roster-section-count">${activeGroup.length}</span>`;
+        container.appendChild(activeHdr);
+        activeGroup.forEach(c => container.appendChild(buildPill(c, true)));
+
+        if (otherGroup.length > 0) {
+            const otherHdr = document.createElement('div');
+            otherHdr.className = 'roster-section-header';
+            otherHdr.innerHTML = `<span>✨ Companions</span><span>${otherGroup.length}</span>`;
+            container.appendChild(otherHdr);
+        }
+    }
+
+    otherGroup.forEach(c => container.appendChild(buildPill(c, false)));
 }
 
 function filterLounge(filterKey) {
@@ -985,6 +1155,14 @@ async function loadChatHistory() {
         const list = await resp.json();
         lastChatSyncSig = JSON.stringify((list || []).map(m => [m.id, m.role, m.content, m.imageUrl, m.activeSwipeIndex, (m.swipes || []).length]));
         renderChatList(list);
+        if (Array.isArray(list) && activeCard) {
+            const userMsgs = list.filter(m => String(m.role || '').toLowerCase() === 'user');
+            if (userMsgs.length > 0) {
+                const latestMsg = list[list.length - 1];
+                const ts = latestMsg?.createdAt || userMsgs[userMsgs.length - 1]?.createdAt || new Date().toISOString();
+                markCompanionActiveChat(activeCard.id, ts, userMsgs.length);
+            }
+        }
     } catch {
         history.innerHTML = '<div style="color:var(--text-muted); font-size:13px; text-align:center; padding:20px;">Standby. Ready to chat privately on your hardware.</div>';
     }
@@ -1209,6 +1387,7 @@ async function sendMessage() {
     if (!text || !activeCard) return;
 
     const userBubble = renderUserMessage(text);
+    markCompanionActiveChat(activeCard.id);
     input.value = '';
     input.style.height = 'auto';
     if (sendBtn) sendBtn.disabled = true;
@@ -1329,6 +1508,7 @@ function confirmResetChat() {
             try {
                 const resp = await fetch(`/api/chat/reset/${encodeURIComponent(activeCard.id)}`, { method: 'POST' });
                 if (resp.status === 423) { showVaultLockOverlay(); return; }
+                clearCompanionActiveChat(activeCard.id);
                 await loadChatHistory();
                 showToast(`Started a fresh chat with ${activeCard.name}.`, 'success');
             } catch (e) {

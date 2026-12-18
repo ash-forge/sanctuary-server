@@ -26,4 +26,6 @@ public class CharacterCard
     public float SecondaryLoraWeight { get; set; } = 0.6f;
     public bool AutoMatchLoras { get; set; } = true;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? LastChatAt { get; set; }
+    public int UserMessageCount { get; set; }
 }

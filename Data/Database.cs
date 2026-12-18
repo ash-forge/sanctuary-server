@@ -313,13 +313,69 @@ public class Database
 
     public Task<List<Models.CharacterCard>> GetCards()
     {
-        var list = Vault.Query(r => r.Category == CatCard)
-            .OrderByDescending(r => r.TimestampUs)
-            .Select(r => TryDeserialize<Models.CharacterCard>(r.TextContent))
-            .Where(c => c != null)
-            .Cast<Models.CharacterCard>()
+        // Compute live active-chat recency per companion from 64-bit HMB message records.
+        // Only conversations with at least one user turn count as active chats (seeded opening greetings stay in the general roster).
+        var chatActivity = new Dictionary<string, (int UserCount, DateTime LatestUtc)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rec in Vault.Query(r => r.Category == CatMessage))
+        {
+            var msg = TryDeserialize<StoredMessage>(rec.TextContent);
+            if (msg == null) continue;
+
+            var cardId = !string.IsNullOrWhiteSpace(msg.CardId)
+                ? msg.CardId.Trim()
+                : (rec.ConceptName.StartsWith("session_", StringComparison.OrdinalIgnoreCase)
+                    ? rec.ConceptName["session_".Length..]
+                    : "");
+            if (string.IsNullOrWhiteSpace(cardId)) continue;
+
+            DateTime msgUtc;
+            if (rec.TimestampUs > 0)
+            {
+                msgUtc = DateTimeOffset.FromUnixTimeMilliseconds(rec.TimestampUs / 1000).UtcDateTime;
+            }
+            else if (!DateTime.TryParse(msg.CreatedAt, null, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out msgUtc))
+            {
+                msgUtc = DateTime.UtcNow;
+            }
+
+            var isUser = string.Equals(msg.Role, "user", StringComparison.OrdinalIgnoreCase);
+            if (chatActivity.TryGetValue(cardId, out var existing))
+            {
+                chatActivity[cardId] = (
+                    existing.UserCount + (isUser ? 1 : 0),
+                    msgUtc > existing.LatestUtc ? msgUtc : existing.LatestUtc);
+            }
+            else
+            {
+                chatActivity[cardId] = (isUser ? 1 : 0, msgUtc);
+            }
+        }
+
+        var ranked = Vault.Query(r => r.Category == CatCard)
+            .Select(r => (Record: r, Card: TryDeserialize<Models.CharacterCard>(r.TextContent)))
+            .Where(x => x.Card != null)
+            .Select(x =>
+            {
+                var c = x.Card!;
+                if (chatActivity.TryGetValue(c.Id, out var act) && act.UserCount > 0)
+                {
+                    c.UserMessageCount = act.UserCount;
+                    c.LastChatAt = act.LatestUtc;
+                }
+                else
+                {
+                    c.UserMessageCount = 0;
+                    c.LastChatAt = null;
+                }
+                return (x.Record.TimestampUs, Card: c);
+            })
+            .OrderByDescending(x => x.Card.UserMessageCount > 0)
+            .ThenByDescending(x => x.Card.LastChatAt ?? DateTime.MinValue)
+            .ThenByDescending(x => x.TimestampUs)
+            .Select(x => x.Card)
             .ToList();
-        return Task.FromResult(list);
+
+        return Task.FromResult(ranked);
     }
 
     public Task<Models.CharacterCard?> GetCard(string id)
