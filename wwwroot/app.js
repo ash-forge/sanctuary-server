@@ -1602,49 +1602,192 @@ function sendActionChip(chipText) {
 }
 
 // ── Offline Voice & Instant Selfie ─────────────────────────────────────────
-async function playVoiceText(rawText, btnEl = null, voiceOverride = null) {
-    const clean = rawText.replace(/\*.*?\*/g, '').replace(/\(.*?\)/g, '').replace(/<pause>/g, '').trim();
-    if (!clean) return;
+let activeVoiceSeq = 0;
+let activeVoiceAbort = null;
+let activeVoiceBtnEl = null;
+let activeVoiceBtnOrigLabel = null;
 
+function stopVoicePlayback() {
+    activeVoiceSeq++;
+    if (activeVoiceAbort) {
+        try { activeVoiceAbort.abort(); } catch {}
+        activeVoiceAbort = null;
+    }
     if (activeAudioEl) {
-        activeAudioEl.pause();
+        try {
+            activeAudioEl.onended = null;
+            activeAudioEl.onerror = null;
+            activeAudioEl.pause();
+            activeAudioEl.src = '';
+        } catch {}
         activeAudioEl = null;
     }
+    if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch {}
+    }
+    if (activeVoiceBtnEl) {
+        activeVoiceBtnEl.disabled = false;
+        activeVoiceBtnEl.textContent = activeVoiceBtnOrigLabel || '▶ Voice';
+        activeVoiceBtnEl = null;
+        activeVoiceBtnOrigLabel = null;
+    }
+}
 
-    const origLabel = btnEl ? btnEl.textContent : null;
-    if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ Voice…'; }
+function splitSpeechChunks(text, maxChars = 240) {
+    const normalized = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!normalized) return [];
+    if (normalized.length <= maxChars) return [normalized];
 
-    try {
+    // Split on sentence boundaries while keeping punctuation attached
+    const sentences = normalized.match(/[^.!?]+(?:[.!?]+["”’)]*|\s*$)/g) || [normalized];
+    const chunks = [];
+    let cur = '';
+
+    const pushHardSplit = (seg) => {
+        let rest = seg.trim();
+        while (rest.length > maxChars) {
+            let cut = rest.lastIndexOf(', ', maxChars);
+            if (cut < Math.floor(maxChars * 0.45)) cut = rest.lastIndexOf('; ', maxChars);
+            if (cut < Math.floor(maxChars * 0.45)) cut = rest.lastIndexOf(' ', maxChars);
+            if (cut < 40) cut = maxChars;
+            else cut += 1;
+            chunks.push(rest.slice(0, cut).trim());
+            rest = rest.slice(cut).trim();
+        }
+        if (rest) cur = rest;
+    };
+
+    for (const rawS of sentences) {
+        const s = rawS.trim();
+        if (!s) continue;
+        if (!cur) {
+            if (s.length <= maxChars) cur = s;
+            else pushHardSplit(s);
+        } else if ((cur.length + 1 + s.length) <= maxChars) {
+            cur += ' ' + s;
+        } else {
+            chunks.push(cur);
+            cur = '';
+            if (s.length <= maxChars) cur = s;
+            else pushHardSplit(s);
+        }
+    }
+    if (cur) chunks.push(cur);
+    return chunks.filter(Boolean);
+}
+
+async function playVoiceText(rawText, btnEl = null, voiceOverride = null) {
+    // Clicking the currently active Voice button acts as a clean Stop toggle
+    if (btnEl && activeVoiceBtnEl === btnEl) {
+        stopVoicePlayback();
+        return;
+    }
+
+    const clean = String(rawText || '')
+        .replace(/\[(?:SELFIE|REMEMBER|SCENE|OUTFIT):[^\]]*\]/gi, ' ')
+        .replace(/\*.*?\*/g, ' ')
+        .replace(/\(.*?\)/g, ' ')
+        .replace(/<pause>/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!clean) return;
+
+    stopVoicePlayback();
+
+    const mySeq = activeVoiceSeq;
+    const controller = new AbortController();
+    activeVoiceAbort = controller;
+
+    const origLabel = btnEl ? btnEl.textContent : '▶ Voice';
+    if (btnEl) {
+        activeVoiceBtnEl = btnEl;
+        activeVoiceBtnOrigLabel = origLabel;
+        btnEl.disabled = true;
+        btnEl.textContent = '⏳ Voice…';
+    }
+
+    const voiceId = voiceOverride || activeCard?.voiceModel || null;
+    const cardId = activeCard?.id || null;
+    const chunks = splitSpeechChunks(clean, 240);
+
+    const requestChunk = async (chunkText) => {
         const resp = await fetch('/api/voice/tts', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                text: clean,
-                voice: voiceOverride || activeCard?.voiceModel || null,
-                cardId: activeCard?.id || null
-            })
+            signal: controller.signal,
+            body: JSON.stringify({ text: chunkText, voice: voiceId, cardId })
         });
-        if (resp.ok) {
-            const data = await resp.json();
-            if (data.ok && data.audioUrl) {
-                activeAudioEl = new Audio(data.audioUrl);
-                activeAudioEl.play();
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        if (!data.ok || !data.audioUrl) throw new Error(data.error || 'No audio returned');
+        return data;
+    };
+
+    const playAudioUrl = (url) => new Promise((resolve, reject) => {
+        if (mySeq !== activeVoiceSeq) { resolve(false); return; }
+        const audio = new Audio(url);
+        activeAudioEl = audio;
+        audio.onended = () => {
+            if (activeAudioEl === audio) activeAudioEl = null;
+            resolve(true);
+        };
+        audio.onerror = () => {
+            if (activeAudioEl === audio) activeAudioEl = null;
+            reject(new Error('Audio element playback failed'));
+        };
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') {
+            p.catch(err => {
+                if (activeAudioEl === audio) activeAudioEl = null;
+                reject(err);
+            });
+        }
+    });
+
+    let notifiedEngine = false;
+    let playedAnyNeural = false;
+
+    try {
+        let nextPromise = requestChunk(chunks[0]);
+
+        for (let i = 0; i < chunks.length; i++) {
+            if (mySeq !== activeVoiceSeq) return;
+            const data = await nextPromise;
+            if (mySeq !== activeVoiceSeq) return;
+
+            // Prefetch the next sentence chunk immediately while this chunk plays!
+            nextPromise = (i + 1 < chunks.length) ? requestChunk(chunks[i + 1]) : null;
+
+            if (!notifiedEngine) {
+                notifiedEngine = true;
                 if (data.engine && typeof syncVoiceEngineCardUi === 'function') {
                     if (data.isNeural) {
+                        playedAnyNeural = true;
                         loadSovereignVoices();
                     } else if (typeof showToast === 'function') {
                         showToast(`Playing via ${data.engine} fallback — click Start haven-voice for 24 kHz neural speech.`, 'info', 4000);
                     }
                 }
-                if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLabel; }
-                return;
+                if (btnEl && mySeq === activeVoiceSeq) {
+                    btnEl.disabled = false;
+                    btnEl.textContent = '⏹ Stop';
+                }
             }
+
+            await playAudioUrl(data.audioUrl);
         }
-    } catch {}
 
-    if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLabel; }
+        if (mySeq === activeVoiceSeq) stopVoicePlayback();
+        return;
+    } catch (err) {
+        if (mySeq !== activeVoiceSeq || err?.name === 'AbortError') return;
+        console.warn('[sanctuary-voice] Neural TTS playback error:', err);
+        if (mySeq === activeVoiceSeq) stopVoicePlayback();
+        // Do NOT drop into robotic browser speechSynthesis mid-reply if neural chunks already started playing
+        if (playedAnyNeural) return;
+    }
 
-    if ('speechSynthesis' in window) {
+    if (mySeq === activeVoiceSeq && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(clean);
         utterance.rate = 1.0;

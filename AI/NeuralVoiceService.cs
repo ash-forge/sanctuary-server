@@ -32,8 +32,8 @@ public class NeuralVoiceService
     private static readonly Regex SafeCustomVoiceIdRegex = new(@"^[a-zA-Z0-9][a-zA-Z0-9._\-:]{0,95}$", RegexOptions.Compiled);
 
     private readonly IConfiguration _config;
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(45) };
-    private readonly HttpClient _probeHttp = new() { Timeout = TimeSpan.FromSeconds(2) };
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(180) };
+    private readonly HttpClient _probeHttp = new() { Timeout = TimeSpan.FromSeconds(3) };
     private readonly SemaphoreSlim _voiceLaunchGate = new(1, 1);
     private Process? _onDemandVoiceProcess;
     private DateTime _lastAutoLaunchAttemptUtc = DateTime.MinValue;
@@ -133,7 +133,7 @@ public class NeuralVoiceService
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(650);
+            cts.CancelAfter(1800);
             using var req = new HttpRequestMessage(HttpMethod.Get, $"{_havenVoiceUrl}/health");
             if (!string.IsNullOrWhiteSpace(_havenVoiceApiKey))
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _havenVoiceApiKey);
@@ -420,6 +420,18 @@ public class NeuralVoiceService
         // 1. Priority 1: Bare-metal ISO C++20 haven-voice (:11440) — Phonon C++20 + Kokoro-82M + Piper VITS (auto-routed)
         var hvUrl = await TryOpenAiTtsEndpointAsync(_havenVoiceUrl, _havenVoiceApiKey, "auto", cleaned, selectedVoice, ct);
         if (hvUrl != null) return new VoiceSynthesizeResult(hvUrl, "haven-voice", IsNeural: true);
+        if (ct.IsCancellationRequested) return null;
+
+        // If haven-voice IS healthy right now, retry once with the canonical fallback neural voice instead of downgrading to robotic SAPI
+        if (await IsHavenVoiceHealthyAsync(ct))
+        {
+            if (!string.Equals(selectedVoice, "af_heart", StringComparison.OrdinalIgnoreCase))
+            {
+                var retryUrl = await TryOpenAiTtsEndpointAsync(_havenVoiceUrl, _havenVoiceApiKey, "auto", cleaned, "af_heart", ct);
+                if (retryUrl != null) return new VoiceSynthesizeResult(retryUrl, "haven-voice", IsNeural: true);
+            }
+            if (ct.IsCancellationRequested) return null;
+        }
 
         // 1b. If haven-voice binary is installed locally and wasn't manually stopped, wake it up on demand instead of falling back to robotic SAPI!
         if (!_userStoppedVoice &&
@@ -434,6 +446,7 @@ public class NeuralVoiceService
                 if (wokenUrl != null) return new VoiceSynthesizeResult(wokenUrl, "haven-voice", IsNeural: true);
             }
         }
+        if (ct.IsCancellationRequested) return null;
 
         // 2. Priority 2: Native Ash Forge Vocal Forge (:18940)
         var vfUrl = await TryOpenAiTtsEndpointAsync(_vocalForgeUrl, _vocalForgeApiKey, "vocal-forge", cleaned, selectedVoice, ct);
@@ -466,7 +479,7 @@ public class NeuralVoiceService
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(650);
+            cts.CancelAfter(1800);
             using var req = new HttpRequestMessage(HttpMethod.Get, $"{_havenServerUrl}/api/voice/status");
             if (!string.IsNullOrWhiteSpace(_havenApiKey))
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _havenApiKey);
@@ -499,7 +512,7 @@ public class NeuralVoiceService
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(650);
+            cts.CancelAfter(1800);
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             if (!string.IsNullOrWhiteSpace(bearerKey))
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerKey);
@@ -584,13 +597,26 @@ public class NeuralVoiceService
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerKey);
 
             using var resp = await _http.SendAsync(req, ct);
-            if (!resp.IsSuccessStatusCode) return null;
+            if (!resp.IsSuccessStatusCode)
+            {
+                var errTxt = await resp.Content.ReadAsStringAsync(ct);
+                Console.Error.WriteLine($"[neural-voice] TTS HTTP {(int)resp.StatusCode} from {baseUrl} (voice='{voice}'): {(errTxt.Length > 200 ? errTxt[..200] : errTxt)}");
+                return null;
+            }
             var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
             if (bytes.Length < 100) return null;
 
             return await SaveAudioAsync(bytes, "wav");
         }
-        catch { return null; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[neural-voice] TTS request failed ({baseUrl}, voice='{voice}', len={text.Length}): {ex.Message}");
+            return null;
+        }
     }
 
     private async Task<string?> TryHavenVoiceTtsAsync(string text, string voice, CancellationToken ct)
@@ -605,13 +631,26 @@ public class NeuralVoiceService
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _havenApiKey);
 
             using var resp = await _http.SendAsync(req, ct);
-            if (!resp.IsSuccessStatusCode) return null;
+            if (!resp.IsSuccessStatusCode)
+            {
+                var errTxt = await resp.Content.ReadAsStringAsync(ct);
+                Console.Error.WriteLine($"[neural-voice] TTS HTTP {(int)resp.StatusCode} from {_havenServerUrl} (voice='{voice}'): {(errTxt.Length > 200 ? errTxt[..200] : errTxt)}");
+                return null;
+            }
             var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
             if (bytes.Length < 100) return null;
 
             return await SaveAudioAsync(bytes, "wav");
         }
-        catch { return null; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[neural-voice] TTS request failed ({_havenServerUrl}, voice='{voice}', len={text.Length}): {ex.Message}");
+            return null;
+        }
     }
 
     private async Task<string?> TryLocalWindowsSapiAsync(string text, CancellationToken ct)
@@ -664,6 +703,17 @@ public class NeuralVoiceService
         var fileName = $"voice_{Guid.NewGuid():N}.{ext}";
         var outputPath = Path.Combine(_uploadsDir, fileName);
         await File.WriteAllBytesAsync(outputPath, bytes);
+        try
+        {
+            var binUploads = Path.Combine(AppContext.BaseDirectory, "wwwroot", "uploads");
+            var altPath = Path.Combine(binUploads, fileName);
+            if (!string.Equals(Path.GetFullPath(outputPath), Path.GetFullPath(altPath), StringComparison.OrdinalIgnoreCase))
+            {
+                Directory.CreateDirectory(binUploads);
+                await File.WriteAllBytesAsync(altPath, bytes);
+            }
+        }
+        catch { }
         return $"/uploads/{fileName}";
     }
 }
