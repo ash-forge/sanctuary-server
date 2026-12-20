@@ -11,6 +11,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using SanctuaryServer.AI;
+using SanctuaryServer.Chat;
 using SanctuaryServer.Data;
 using SanctuaryServer.Security;
 
@@ -69,6 +70,7 @@ builder.Services.AddSingleton<LocalInferenceEngine>();
 builder.Services.AddSingleton<SdSidecarManager>();
 builder.Services.AddSingleton<SdImageGenerator>();
 builder.Services.AddSingleton<AsyncSceneRenderer>();
+builder.Services.AddSingleton<InflightGenerationTracker>();
 builder.Services.AddSingleton<NeuralVoiceService>();
 
 builder.Services.AddCors(options =>

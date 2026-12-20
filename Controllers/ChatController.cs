@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Hosting;
 using SanctuaryServer.AI;
 using SanctuaryServer.Chat;
 using SanctuaryServer.Data;
@@ -63,13 +64,54 @@ public class ChatController : ControllerBase
     private readonly LocalInferenceEngine _ai;
     private readonly SdImageGenerator _sd;
     private readonly AsyncSceneRenderer _sceneRenderer;
+    private readonly InflightGenerationTracker _inflight;
+    private readonly IHostApplicationLifetime _lifetime;
 
-    public ChatController(Database db, LocalInferenceEngine ai, SdImageGenerator sd, AsyncSceneRenderer sceneRenderer)
+    public ChatController(
+        Database db,
+        LocalInferenceEngine ai,
+        SdImageGenerator sd,
+        AsyncSceneRenderer sceneRenderer,
+        InflightGenerationTracker inflight,
+        IHostApplicationLifetime lifetime)
     {
         _db = db;
         _ai = ai;
         _sd = sd;
         _sceneRenderer = sceneRenderer;
+        _inflight = inflight;
+        _lifetime = lifetime;
+    }
+
+    private CancellationTokenSource CreateGenerationCts()
+    {
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.ApplicationStopping);
+        cts.CancelAfter(TimeSpan.FromMinutes(6));
+        return cts;
+    }
+
+    [HttpGet("inflight/{conversationId}")]
+    public IActionResult GetInflight(string conversationId)
+    {
+        var snap = _inflight.GetSnapshot(conversationId);
+        if (snap == null)
+            return Ok(new { ok = true, active = false, conversationId });
+
+        return Ok(new
+        {
+            ok = true,
+            active = snap.Active,
+            conversationId = snap.ConversationId,
+            cardId = snap.CardId,
+            cardName = snap.CardName,
+            messageUuid = snap.MessageUuid,
+            partialReply = snap.PartialReply,
+            messageId = snap.MessageId,
+            renderJobId = snap.RenderJobId,
+            startedAtUtc = snap.StartedAtUtc,
+            finishedAtUtc = snap.FinishedAtUtc,
+            error = snap.Error
+        });
     }
 
     [HttpGet("render/{jobId}")]
@@ -233,7 +275,7 @@ public class ChatController : ControllerBase
     }
 
     [HttpPost("send")]
-    public async Task<IActionResult> Send([FromBody] SendMessageRequest req, CancellationToken ct)
+    public async Task<IActionResult> Send([FromBody] SendMessageRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.Message)) return BadRequest("Message is required.");
 
@@ -242,48 +284,59 @@ public class ChatController : ControllerBase
         var (cleanUserMsg, effectiveDirector) = ExtractInlineOoc(req.Message, req.DirectorNote);
 
         var ctx = await PrepareTurnContextAsync(convId, cardId, cleanUserMsg, saveUserMessage: true, req.MessageUuid, effectiveDirector, req.WritingStyle);
+        _inflight.StartTurn(convId, cardId, ctx.Card.Name, req.MessageUuid);
 
-        var reply = await _ai.GenerateResponseAsync(
-            ctx.SystemPrompt,
-            cleanUserMsg,
-            ctx.ActiveHistory,
-            ctx.Sampling,
-            ct,
-            ctx.DepthInjection);
-
-        if (string.IsNullOrWhiteSpace(reply))
-            reply = "I'm right here with you. (Offline standby)";
-
-        var (cleanReply, renderJobId, msgId, updatedAffect, updatedOutfit) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
-
-        return Ok(new
+        using var genCts = CreateGenerationCts();
+        try
         {
-            ok = true,
-            messageId = msgId,
-            reply = cleanReply,
-            swipes = new[] { cleanReply },
-            activeSwipeIndex = 0,
-            selfieUrl = (string?)null,
-            selfiePending = !string.IsNullOrEmpty(renderJobId),
-            renderJobId,
-            memoriesRecalled = ctx.MemoriesCount,
-            loreTriggered = ctx.LoreTriggeredCount,
-            rpMode = ctx.RpMode,
-            writingStyle = ctx.WritingStyle,
-            affectMood = updatedAffect.PrimaryMood,
-            currentOutfit = updatedOutfit,
-            contextTokens = ctx.EstimatedTotalTokens,
-            engine = _ai.ActiveEngineName
-        });
+            var reply = await _ai.GenerateResponseAsync(
+                ctx.SystemPrompt,
+                cleanUserMsg,
+                ctx.ActiveHistory,
+                ctx.Sampling,
+                genCts.Token,
+                ctx.DepthInjection);
+
+            if (string.IsNullOrWhiteSpace(reply))
+                reply = "I'm right here with you. (Offline standby)";
+
+            var (cleanReply, renderJobId, msgId, updatedAffect, updatedOutfit) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
+            _inflight.CompleteTurn(convId, msgId, renderJobId, cleanReply);
+
+            return Ok(new
+            {
+                ok = true,
+                messageId = msgId,
+                reply = cleanReply,
+                swipes = new[] { cleanReply },
+                activeSwipeIndex = 0,
+                selfieUrl = (string?)null,
+                selfiePending = !string.IsNullOrEmpty(renderJobId),
+                renderJobId,
+                memoriesRecalled = ctx.MemoriesCount,
+                loreTriggered = ctx.LoreTriggeredCount,
+                rpMode = ctx.RpMode,
+                writingStyle = ctx.WritingStyle,
+                affectMood = updatedAffect.PrimaryMood,
+                currentOutfit = updatedOutfit,
+                contextTokens = ctx.EstimatedTotalTokens,
+                engine = _ai.ActiveEngineName
+            });
+        }
+        catch (Exception ex)
+        {
+            _inflight.FailTurn(convId, ex.Message);
+            throw;
+        }
     }
 
     [HttpPost("stream")]
-    public async Task Stream([FromBody] SendMessageRequest req, CancellationToken ct)
+    public async Task Stream([FromBody] SendMessageRequest req, CancellationToken clientAborted)
     {
         if (string.IsNullOrWhiteSpace(req.Message))
         {
             Response.StatusCode = 400;
-            await Response.WriteAsync("Message is required.", ct);
+            await Response.WriteAsync("Message is required.", clientAborted);
             return;
         }
 
@@ -298,8 +351,38 @@ public class ChatController : ControllerBase
 
         var ctx = await PrepareTurnContextAsync(convId, cardId, cleanUserMsg, saveUserMessage: true, req.MessageUuid, effectiveDirector, req.WritingStyle);
         var userMsgId = await _db.GetLastMessageId(convId);
+        _inflight.StartTurn(convId, cardId, ctx.Card.Name, req.MessageUuid);
 
-        await WriteSseEventAsync(new
+        // Decouple LLM generation & .hmb persistence from client socket disconnects so mobile
+        // backgrounding or transient drops never abort a companion reply mid-sentence.
+        bool clientConnected = !clientAborted.IsCancellationRequested;
+
+        async Task SafeEmitAsync(object payload)
+        {
+            if (!clientConnected || clientAborted.IsCancellationRequested)
+            {
+                clientConnected = false;
+                return;
+            }
+            try
+            {
+                await WriteSseEventAsync(payload, clientAborted);
+            }
+            catch (OperationCanceledException)
+            {
+                clientConnected = false;
+            }
+            catch (System.IO.IOException)
+            {
+                clientConnected = false;
+            }
+            catch (ObjectDisposedException)
+            {
+                clientConnected = false;
+            }
+        }
+
+        await SafeEmitAsync(new
         {
             type = "meta",
             userMessageId = userMsgId,
@@ -309,41 +392,55 @@ public class ChatController : ControllerBase
             writingStyle = ctx.WritingStyle,
             affectMood = ctx.Affect.PrimaryMood,
             contextTokens = ctx.EstimatedTotalTokens
-        }, ct);
+        });
 
-        var reply = await _ai.StreamResponseAsync(
-            ctx.SystemPrompt,
-            cleanUserMsg,
-            ctx.ActiveHistory,
-            async token => await WriteSseEventAsync(new { type = "token", token }, ct),
-            ctx.Sampling,
-            ct,
-            ctx.DepthInjection);
-
-        if (string.IsNullOrWhiteSpace(reply))
-            reply = "I'm right here with you. (Offline standby)";
-
-        var (cleanReply, renderJobId, asstMsgId, updatedAffect, updatedOutfit) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
-
-        await WriteSseEventAsync(new
+        using var genCts = CreateGenerationCts();
+        try
         {
-            type = "done",
-            messageId = asstMsgId,
-            reply = cleanReply,
-            swipes = new[] { cleanReply },
-            activeSwipeIndex = 0,
-            selfieUrl = (string?)null,
-            selfiePending = !string.IsNullOrEmpty(renderJobId),
-            renderJobId,
-            memoriesRecalled = ctx.MemoriesCount,
-            loreTriggered = ctx.LoreTriggeredCount,
-            rpMode = ctx.RpMode,
-            writingStyle = ctx.WritingStyle,
-            affectMood = updatedAffect.PrimaryMood,
-            currentOutfit = updatedOutfit,
-            contextTokens = ctx.EstimatedTotalTokens,
-            engine = _ai.ActiveEngineName
-        }, ct);
+            var reply = await _ai.StreamResponseAsync(
+                ctx.SystemPrompt,
+                cleanUserMsg,
+                ctx.ActiveHistory,
+                async token =>
+                {
+                    _inflight.AppendToken(convId, token);
+                    await SafeEmitAsync(new { type = "token", token });
+                },
+                ctx.Sampling,
+                genCts.Token,
+                ctx.DepthInjection);
+
+            if (string.IsNullOrWhiteSpace(reply))
+                reply = "I'm right here with you. (Offline standby)";
+
+            var (cleanReply, renderJobId, asstMsgId, updatedAffect, updatedOutfit) = await FinalizeAssistantTurnAsync(convId, cardId, ctx.Card, cleanUserMsg, reply, req.MessageUuid);
+            _inflight.CompleteTurn(convId, asstMsgId, renderJobId, cleanReply);
+
+            await SafeEmitAsync(new
+            {
+                type = "done",
+                messageId = asstMsgId,
+                reply = cleanReply,
+                swipes = new[] { cleanReply },
+                activeSwipeIndex = 0,
+                selfieUrl = (string?)null,
+                selfiePending = !string.IsNullOrEmpty(renderJobId),
+                renderJobId,
+                memoriesRecalled = ctx.MemoriesCount,
+                loreTriggered = ctx.LoreTriggeredCount,
+                rpMode = ctx.RpMode,
+                writingStyle = ctx.WritingStyle,
+                affectMood = updatedAffect.PrimaryMood,
+                currentOutfit = updatedOutfit,
+                contextTokens = ctx.EstimatedTotalTokens,
+                engine = _ai.ActiveEngineName
+            });
+        }
+        catch (Exception ex)
+        {
+            _inflight.FailTurn(convId, ex.Message);
+            if (clientConnected) throw;
+        }
     }
 
     /// <summary>
@@ -351,7 +448,7 @@ public class ChatController : ControllerBase
     /// Swipes list so the user can browse &lt; 1 / N &gt; instead of losing earlier takes.
     /// </summary>
     [HttpPost("regenerate")]
-    public async Task<IActionResult> Regenerate([FromBody] RegenerateRequest req, CancellationToken ct)
+    public async Task<IActionResult> Regenerate([FromBody] RegenerateRequest req)
     {
         var cardId = string.IsNullOrWhiteSpace(req.CardId) ? "default_card" : req.CardId;
         var convId = string.IsNullOrWhiteSpace(req.ConversationId) ? $"session_{cardId}" : req.ConversationId;
@@ -379,13 +476,24 @@ public class ChatController : ControllerBase
             TopP = Math.Min(0.98, ctx.Sampling.TopP + 0.02)
         };
 
-        var reply = await _ai.GenerateResponseAsync(
-            ctx.SystemPrompt,
-            lastUser.Content,
-            ctx.ActiveHistory,
-            regenSampling,
-            ct,
-            ctx.DepthInjection);
+        _inflight.StartTurn(convId, cardId, ctx.Card.Name);
+        using var genCts = CreateGenerationCts();
+        string reply;
+        try
+        {
+            reply = await _ai.GenerateResponseAsync(
+                ctx.SystemPrompt,
+                lastUser.Content,
+                ctx.ActiveHistory,
+                regenSampling,
+                genCts.Token,
+                ctx.DepthInjection);
+        }
+        catch (Exception ex)
+        {
+            _inflight.FailTurn(convId, ex.Message);
+            throw;
+        }
 
         if (string.IsNullOrWhiteSpace(reply))
             reply = "I'm right here with you. (Offline standby)";
@@ -407,6 +515,7 @@ public class ChatController : ControllerBase
                     secondaryLoraWeight: ctx.Card.SecondaryLoraWeight,
                     allowAutoMatchLoras: ctx.Card.AutoMatchLoras)
                 : null;
+            _inflight.CompleteTurn(convId, lastAsst.Id, renderJobId, cleanReply);
             return Ok(new
             {
                 ok,
@@ -441,6 +550,7 @@ public class ChatController : ControllerBase
                 secondaryLoraWeight: ctx.Card.SecondaryLoraWeight,
                 allowAutoMatchLoras: ctx.Card.AutoMatchLoras)
             : null;
+        _inflight.CompleteTurn(convId, newMsgId, newRenderJobId, cleanReply);
         return Ok(new
         {
             ok = true,
@@ -466,7 +576,7 @@ public class ChatController : ControllerBase
     /// appending the continuation directly onto the active swipe in 64-bit .hmb.
     /// </summary>
     [HttpPost("continue")]
-    public async Task<IActionResult> ContinueNarration([FromBody] ContinueRequest req, CancellationToken ct)
+    public async Task<IActionResult> ContinueNarration([FromBody] ContinueRequest req)
     {
         var cardId = string.IsNullOrWhiteSpace(req.CardId) ? "default_card" : req.CardId;
         var convId = string.IsNullOrWhiteSpace(req.ConversationId) ? $"session_{cardId}" : req.ConversationId;
@@ -487,20 +597,35 @@ public class ChatController : ControllerBase
             req.WritingStyle,
             explicitHistoryOverride: history);
 
-        var continuationRaw = await _ai.GenerateResponseAsync(
-            ctx.SystemPrompt,
-            continuePrompt,
-            ctx.ActiveHistory,
-            ctx.Sampling,
-            ct,
-            ctx.DepthInjection);
+        _inflight.StartTurn(convId, cardId, ctx.Card.Name);
+        using var genCts = CreateGenerationCts();
+        string continuationRaw;
+        try
+        {
+            continuationRaw = await _ai.GenerateResponseAsync(
+                ctx.SystemPrompt,
+                continuePrompt,
+                ctx.ActiveHistory,
+                ctx.Sampling,
+                genCts.Token,
+                ctx.DepthInjection);
+        }
+        catch (Exception ex)
+        {
+            _inflight.FailTurn(convId, ex.Message);
+            throw;
+        }
 
         if (string.IsNullOrWhiteSpace(continuationRaw) || continuationRaw.Contains("Offline standby", StringComparison.OrdinalIgnoreCase))
+        {
+            _inflight.FailTurn(convId, "Local engine is offline");
             return StatusCode(503, new { ok = false, error = "Local engine is offline; cannot continue narration." });
+        }
 
         var (cleanCont, _, updatedAffect, updatedOutfit) = await ProcessReplySideEffectsAsync(cardId, ctx.Card, lastAsst.Content, continuationRaw);
         var merged = $"{lastAsst.Content.TrimEnd()}\n\n{cleanCont.TrimStart()}";
         await _db.UpdateMessage(lastAsst.Id, merged);
+        _inflight.CompleteTurn(convId, lastAsst.Id, null, merged);
 
         return Ok(new
         {
